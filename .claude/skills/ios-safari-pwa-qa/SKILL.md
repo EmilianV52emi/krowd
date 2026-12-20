@@ -23,9 +23,9 @@ PYPA ships to iPhone testers as a web build (`app.json` → `web.output: "single
 - `TextField` defaults to `autoComplete="off"` (no contacts/password AutoFill bar on search, titles, messages). Fields that ARE personal data pass a real value: `email`, `name`, `current-password`, `new-password`, `one-time-code`.
 
 ## 4. Manifest & install
-- `public/manifest.json`: `display: "standalone"`, `start_url: "/"`, `theme_color`/`background_color` `#0E1120`, icons 192/512 + `maskable`.
+- `public/manifest.json`: `display: "standalone"`, `start_url: "/"`, `theme_color`/`background_color` `#0E1120`, icons `/icon-192.png`, `/icon-512.png` + `/icon-maskable-512.png` (generated from `assets/brand/krowd-logo-source.webp` on `#0b0d14`).
 - `public/apple-touch-icon.png` (180 px, opaque) is linked from `public/index.html`.
-- After `npx expo export -p web`, `dist/` must contain `manifest.json`, `apple-touch-icon.png`, `icons/`, `_headers`.
+- After `npx expo export -p web`, `dist/` must contain `manifest.json`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `favicon.png`, `_headers`.
 
 ## 5. Native-only APIs need a web path
 A module that crashes or is missing on web must have a `*.web.ts(x)` sibling or a `Platform.OS === 'web'` guard. Existing pairs — keep them in sync when the native file's exports change:

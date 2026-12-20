@@ -38,7 +38,7 @@ rm -rf dist && npm run build:web   # env check + expo export -p web --clear
 ```
 Then verify:
 - `dist/index.html` contains `manifest.json` and `apple-mobile-web-app-capable`.
-- `dist/` has `manifest.json`, `apple-touch-icon.png`, `icons/`, `_headers`, `_expo/static/js/web/entry-*.js`.
+- `dist/` has `manifest.json`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `favicon.png`, `_headers`, `_expo/static/js/web/entry-*.js`.
 - `grep -rlE "service_role|SERVICE_ROLE" dist` → empty.
 - Bundle contains the project ref from `EXPO_PUBLIC_SUPABASE_URL` (proves env was inlined).
 - (The "Error while reading cache, falling back to a full crawl" Metro warning is harmless.)
