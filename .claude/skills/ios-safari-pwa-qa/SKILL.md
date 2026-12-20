@@ -13,7 +13,7 @@ PYPA ships to iPhone testers as a web build (`app.json` → `web.output: "single
 - Bottom sheets and tab bars: padding ≥ `insets.bottom`.
 
 ## 2. Height & keyboard
-- `public/index.html` pins `body` (`position: fixed`) and sizes `#root` to `window.visualViewport` via `--app-top` / `--app-height` (fallback `100dvh`); a `focusin` handler scrolls the field to the centre after the keyboard opens. Don't replace this with `100vh`/`100%`/`100dvh` alone — that brought back the black gap above the keyboard and the cut-off "Post" button.
+- `public/index.html`: `#root` is `position: fixed` with `--app-top` / `--app-height` set by an inline script — keyboard open → `visualViewport` area; standalone (Home Screen) → full `screen` height (iOS reports a viewport shorter than the screen there, WebKit bug 313800); Safari tab → `100dvh`. **Never** put `position: fixed` on `html`/`body` (WebKit bug 237961: gap at the bottom in standalone — the tab bar floated) and don't use `bottom: 0` to size the app. Test both in a Safari tab AND from the Home Screen icon.
 - Never `height: '100vh'` / `window.innerHeight` in components; use `flex: 1`. Scrolling happens inside `ScrollView`/`FlatList`.
 - No `KeyboardAvoidingView` on web (`enabled={Platform.OS !== 'web'}`) — it would shrink the screen a second time.
 

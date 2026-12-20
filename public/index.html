@@ -24,9 +24,15 @@
     <style id="expo-reset">
       html,
       body {
+        margin: 0;
+        padding: 0;
         height: 100%;
-        /* Same colour as the splash, so there's no white flash before the app paints. */
-        background-color: #0E1120;
+        min-height: 100vh;
+        min-height: -webkit-fill-available;
+        min-height: 100dvh;
+        /* The app's background (the script in _layout keeps it on the active design), so any
+           strip iOS leaves outside the app is the same colour, never a black band. */
+        background-color: var(--app-bg, #0E1120);
       }
       body {
         overflow: hidden;
@@ -34,27 +40,14 @@
         overscroll-behavior: none;
         -webkit-tap-highlight-color: transparent;
         -webkit-text-size-adjust: 100%;
+        /* NOT position: fixed — on iOS standalone a fixed html/body leaves a gap at the bottom
+           (WebKit bug 237961), which is what left the tab bar floating above the screen edge. */
       }
-      /* The page itself never scrolls (screens scroll inside their own ScrollView), so iOS
-         can't push the whole document up when the keyboard opens. */
-      body {
-        position: fixed;
-        inset: 0;
-      }
-      /* The app covers exactly the *visible* area: below Safari's toolbar and above the
-         keyboard + AutoFill bar. The script below keeps --app-top / --app-height in sync with
-         window.visualViewport; before it runs (or without it) 100dvh is the fallback.
-         Without this, iOS slid the visual viewport down on focus and left a black gap above
-         the keyboard until the first keystroke. */
-      /* Normally edge to edge (bottom: 0 — the tab bar sits on the screen's bottom edge and
-         pads itself for the home indicator). Only while the keyboard is open does the script
-         below lift the bottom edge above it. A fixed height (100dvh / visualViewport.height)
-         left a strip under the tab bar in standalone mode. */
-      html,
-      body,
-      #root {
-        background-color: var(--app-bg, #0E1120);
-      }
+      /* The app is pinned to what's visible. The script below sets --app-top / --app-height:
+         - keyboard open: exactly the area above the keyboard + AutoFill bar;
+         - standalone (Home Screen): the full screen height, because iOS reports a viewport
+           shorter than the screen there (WebKit bug 313800) and bottom: 0 / 100dvh stop short;
+         - Safari tab: nothing set → 100dvh (follows Safari's toolbar). */
       #root {
         display: flex;
         flex-direction: column;
@@ -62,7 +55,9 @@
         left: 0;
         right: 0;
         top: var(--app-top, 0px);
-        bottom: var(--app-bottom, 0px);
+        height: 100%;
+        height: var(--app-height, 100dvh);
+        background-color: var(--app-bg, #0E1120);
       }
     </style>
   </head>
@@ -76,13 +71,28 @@
         if (!vv) return;
         var style = document.documentElement.style;
 
+        var standalone =
+          window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+
+        /** The whole screen in CSS px, for the current orientation. */
+        function screenHeight() {
+          var long = Math.max(screen.width, screen.height);
+          var short = Math.min(screen.width, screen.height);
+          return window.innerHeight >= window.innerWidth ? long : short;
+        }
+
         function sync() {
           // What the keyboard (+ AutoFill bar) hides at the bottom of the layout viewport.
           var hidden = window.innerHeight - (vv.offsetTop + vv.height);
-          var keyboard = hidden > 120;
-          style.setProperty('--app-top', keyboard ? Math.round(vv.offsetTop) + 'px' : '0px');
-          style.setProperty('--app-bottom', keyboard ? Math.round(hidden) + 'px' : '0px');
-          // iOS may still nudge the layout viewport; the app is pinned to the visual one.
+          if (hidden > 120) {
+            style.setProperty('--app-top', Math.round(vv.offsetTop) + 'px');
+            style.setProperty('--app-height', Math.round(vv.height) + 'px');
+          } else {
+            style.setProperty('--app-top', '0px');
+            if (standalone) style.setProperty('--app-height', Math.max(window.innerHeight, screenHeight()) + 'px');
+            else style.removeProperty('--app-height');
+          }
+          // iOS may still nudge the page; the app is pinned to the top.
           if (window.scrollY) window.scrollTo(0, 0);
         }
         vv.addEventListener('resize', sync);
