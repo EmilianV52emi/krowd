@@ -1,9 +1,11 @@
+import { Image } from 'expo-image';
 import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText, PasswordField, Segmented, TextField } from '@/components/ui';
+import { KROWD_LOGO } from '@/constants/images';
 import { Spacing } from '@/constants/theme';
 import { MIN_PASSWORD } from '@/features/account';
 import { useLayout } from '@/hooks/use-layout';
@@ -124,6 +126,7 @@ export default function SignInScreen() {
       <ThemedText type="label" themeColor="primary">
         {t('signIn.kicker')}
       </ThemedText>
+      <Image source={KROWD_LOGO} style={{ width: wide ? 140 : 96, height: wide ? 140 : 96 }} contentFit="contain" accessibilityIgnoresInvertColors />
       <ThemedText style={[styles.wordmark, wide && styles.wordmarkWide, { fontFamily: fonts.display }]}>
         Krowd
         <ThemedText style={[styles.wordmark, wide && styles.wordmarkWide, { fontFamily: fonts.display, color: theme.primary }]}>.</ThemedText>

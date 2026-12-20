@@ -37,7 +37,7 @@ export default function HomeScreen() {
 
   return (
     <Screen
-      header={{ kicker: todayKicker(), title: t('home.hello'), italic: me.display_name.split(' ')[0], right: <NotificationsBell /> }}
+      header={{ brand: true, kicker: todayKicker(), title: t('home.hello'), italic: me.display_name.split(' ')[0], right: <NotificationsBell /> }}
       wide
       refreshing={events.isRefetching || outings.isRefetching}
       onRefresh={refresh}>

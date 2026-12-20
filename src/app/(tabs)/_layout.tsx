@@ -5,10 +5,10 @@ import { Pressable, View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
-import { Avatar, Button, type IconName } from '@/components/ui';
+import { Avatar, BrandMark, Button, type IconName } from '@/components/ui';
 import { Radius, Spacing, Stroke } from '@/constants/theme';
 import { useLayout } from '@/hooks/use-layout';
-import { useDesign, useTheme, useThemeFonts } from '@/hooks/use-theme';
+import { useDesign, useTheme } from '@/hooks/use-theme';
 import { useFriendRequests } from '@/features/friends';
 import { useT } from '@/lib/i18n';
 import { useMe } from '@/providers/auth-provider';
@@ -55,7 +55,6 @@ function CreateButton({ label }: { label: string }) {
 /** On a computer the tabs become a side bar: wordmark, the pages, a big Create, and you at the bottom. */
 function SideBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const theme = useTheme();
-  const fonts = useThemeFonts();
   const insets = useSafeAreaInsets();
   const t = useT();
   const me = useMe();
@@ -78,9 +77,9 @@ function SideBar({ state, descriptors, navigation }: BottomTabBarProps) {
         paddingHorizontal: Spacing.three,
         gap: Spacing.five,
       }}>
-      <ThemedText style={{ fontFamily: fonts.display, fontSize: 48, lineHeight: 50, paddingHorizontal: Spacing.three }}>
-        Krowd<ThemedText style={{ fontFamily: fonts.display, fontSize: 48, lineHeight: 50, color: theme.primary }}>.</ThemedText>
-      </ThemedText>
+      <View style={{ paddingHorizontal: Spacing.three }}>
+        <BrandMark size={48} />
+      </View>
 
       <View style={{ gap: Spacing.one }}>
         {state.routes.map((route, index) => {

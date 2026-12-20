@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { KROWD_LOGO } from '@/constants/images';
 import { activeDesign, Designs, Gutter, MaxContentWidth, Stroke, WideContentWidth, Radius, SoftOf, Spacing, type ThemeColor } from '@/constants/theme';
 import { useLayout } from '@/hooks/use-layout';
 import { useDesignStyles } from '@/hooks/use-design-styles';
@@ -40,15 +41,42 @@ export type HeaderProps = {
   /** Rendered after the title in serif italic ("Salut, *Robert*"). */
   italic?: string;
   right?: ReactNode;
+  /** Shows the Krowd logo + wordmark above the kicker (the Home screen's top bar). */
+  brand?: boolean;
 };
 
+/** The Krowd logo, optionally followed by the "Krowd." wordmark in the design's display font. */
+export function BrandMark({ size = 32, wordmark = true }: { size?: number; wordmark?: boolean }) {
+  const theme = useTheme();
+  const fonts = useThemeFonts();
+  return (
+    <View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel="Krowd"
+      style={{ flexDirection: 'row', alignItems: 'center', gap: Math.round(size / 4) }}>
+      <Image source={KROWD_LOGO} style={{ width: size, height: size }} contentFit="contain" />
+      {wordmark ? (
+        <ThemedText style={{ fontFamily: fonts.display, fontSize: size * 0.85, lineHeight: size }}>
+          Krowd<ThemedText style={{ fontFamily: fonts.display, fontSize: size * 0.85, lineHeight: size, color: theme.primary }}>.</ThemedText>
+        </ThemedText>
+      ) : null}
+    </View>
+  );
+}
+
 /** Big serif title used by the tab screens, which have no native header. */
-export function ScreenHeader({ kicker, title, italic, right }: HeaderProps) {
+export function ScreenHeader({ kicker, title, italic, right, brand }: HeaderProps) {
   const theme = useTheme();
   const capsule = Designs[activeDesign()].shape.kickerCapsule;
   return (
     <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
       <View style={{ flex: 1, gap: capsule ? Spacing.two : Spacing.one }}>
+        {brand ? (
+          <View style={{ marginBottom: Spacing.two }}>
+            <BrandMark size={34} />
+          </View>
+        ) : null}
         {kicker ? (
           capsule ? (
             // Minimalist: the kicker in a solid pill, like a screen-title capsule.
