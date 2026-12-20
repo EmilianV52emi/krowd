@@ -149,9 +149,12 @@ export function Screen({ children, scroll = true, refreshing, onRefresh, footer,
     </View>
   );
   return (
-    <View style={{ flex: 1, backgroundColor: theme.background }}>
+    // minHeight: 0 lets the scroll area shrink when iOS changes the viewport, so the footer
+    // (Invite / Edit, Post…) is never pushed below the screen edge.
+    <View style={{ flex: 1, minHeight: 0, backgroundColor: theme.background }}>
       {scroll ? (
         <ScrollView
+          style={{ flex: 1, minHeight: 0 }}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           refreshControl={
@@ -168,7 +171,8 @@ export function Screen({ children, scroll = true, refreshing, onRefresh, footer,
         <View
           style={[
             styles.footer,
-            { borderTopColor: theme.border, backgroundColor: theme.background, paddingBottom: Math.max(insets.bottom, Spacing.three) },
+            // 12 px above the home indicator (or the bottom edge when there is none).
+            { borderTopColor: theme.border, backgroundColor: theme.background, paddingBottom: 12 + insets.bottom },
           ]}>
           <View style={[styles.footerInner, big && { maxWidth: WideContentWidth - 2 * (Spacing.five + Spacing.two) }]}>{footer}</View>
         </View>

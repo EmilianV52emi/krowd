@@ -46,9 +46,10 @@
       }
       /* The app is pinned to what's visible. The script below sets --app-top / --app-height:
          - keyboard open: exactly the area above the keyboard + AutoFill bar;
-         - standalone (Home Screen): the full screen height, because iOS reports a viewport
-           shorter than the screen there (WebKit bug 313800) and bottom: 0 / 100dvh stop short;
-         - Safari tab: nothing set → 100dvh (follows Safari's toolbar). */
+         - standalone drawn under the status bar: the full screen height, because iOS reports a
+           viewport shorter than the screen there (WebKit bug 313800);
+         - otherwise (Safari tab, or an icon installed with an opaque status bar): innerHeight,
+           which follows Safari's toolbar. 100dvh is only the pre-script fallback. */
       #root {
         display: flex;
         flex-direction: column;
@@ -82,6 +83,18 @@
           return window.innerHeight >= window.innerWidth ? long : short;
         }
 
+        // Does the page draw under the status bar? Only then (black-translucent, as installed)
+        // is iOS's viewport shorter than the screen. An icon added before that meta existed
+        // starts below the status bar, and stretching to the full screen pushed the bottom
+        // ~47 px off-screen — the "sometimes cut" footer (Invite / Edit) and tab bar.
+        var probe = document.createElement('div');
+        probe.style.cssText =
+          'position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none;height:env(safe-area-inset-top,0px)';
+        document.body.appendChild(probe);
+        function underStatusBar() {
+          return probe.getBoundingClientRect().height > 0;
+        }
+
         function sync() {
           // What the keyboard (+ AutoFill bar) hides at the bottom of the layout viewport.
           var hidden = window.innerHeight - (vv.offsetTop + vv.height);
@@ -90,8 +103,11 @@
             style.setProperty('--app-height', Math.round(vv.height) + 'px');
           } else {
             style.setProperty('--app-top', '0px');
-            if (standalone) style.setProperty('--app-height', Math.max(window.innerHeight, screenHeight()) + 'px');
-            else style.removeProperty('--app-height');
+            if (standalone && underStatusBar()) {
+              style.setProperty('--app-height', Math.max(window.innerHeight, screenHeight()) + 'px');
+            } else {
+              style.setProperty('--app-height', window.innerHeight + 'px');
+            }
           }
           // iOS may still nudge the page; the app is pinned to the top.
           if (window.scrollY) window.scrollTo(0, 0);
@@ -99,6 +115,11 @@
         vv.addEventListener('resize', sync);
         vv.addEventListener('scroll', sync);
         window.addEventListener('orientationchange', sync);
+        window.addEventListener('resize', sync);
+        // Coming back to the app (iOS may have changed the viewport while it was in the background).
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) setTimeout(sync, 50);
+        });
         sync();
 
         // Keep a focused field in the middle of what's left above the keyboard. Wait for the
