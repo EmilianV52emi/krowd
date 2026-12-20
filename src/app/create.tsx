@@ -6,7 +6,7 @@ import { OutingForm } from '@/components/outing-form';
 import { Screen, Segmented } from '@/components/ui';
 import { useSaveEvent } from '@/features/events';
 import { useT } from '@/lib/i18n';
-import { supabase } from '@/lib/supabase';
+import { isMissingSchema, supabase } from '@/lib/supabase';
 import { errorMessage } from '@/lib/errors';
 
 /** One sheet for both "plan a party" and "I'm going out". */
@@ -47,9 +47,14 @@ function NewParty() {
       {
         onSuccess: async (event) => {
           if (categories.length) {
-            await supabase
-              .from('potluck_items')
-              .insert(categories.map((c, i) => ({ ...c, event_id: event.id, sort: i })));
+            const rows = categories.map((c, i) => ({ ...c, event_id: event.id, sort: i }));
+            let { error: catError } = await supabase.from('potluck_items').insert(rows);
+            // Split bill migration not run yet: keep the categories, drop the mode.
+            if (catError && isMissingSchema(catError, 'mode')) {
+              ({ error: catError } = await supabase.from('potluck_items').insert(rows.map(({ mode: _mode, ...r }) => r)));
+            }
+            // The party exists either way; say why the categories didn't make it instead of swallowing it.
+            if (catError) console.error('[create] potluck categories', catError);
           }
           // Public parties are found on Discover; private ones need invites first.
           openAfterCreate(event.visibility === 'public' ? `/event/${event.id}` : `/event/${event.id}/invite`);

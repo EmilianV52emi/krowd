@@ -4,7 +4,7 @@ import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Badge, Chip, ErrorText, Icon, IconButton, Row, Section, Segmented, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
-import { useSetSplitBill } from '@/features/events';
+import { useSetSplitBill, useSplitBillReady } from '@/features/events';
 import {
   BRING_PRESETS,
   CATEGORY_ICON,
@@ -35,6 +35,7 @@ export function PotluckSection({ eventId, meId, isHost, guests, splitEnabled }: 
   const theme = useTheme();
   const potluck = usePotluck(eventId);
   const setSplit = useSetSplitBill(eventId);
+  const splitReady = useSplitBillReady();
 
   const myStatus = guests.find((g) => g.user_id === meId)?.status;
   const canBring = myStatus === 'going' || myStatus === 'maybe';
@@ -62,7 +63,7 @@ export function PotluckSection({ eventId, meId, isHost, guests, splitEnabled }: 
           : t(isHost ? 'bring.hintHost' : canBring ? 'bring.hintGuest' : 'bring.rsvpFirst')}
       </ThemedText>
 
-      {isHost ? (
+      {isHost && splitReady ? (
         <Row style={{ justifyContent: 'space-between' }}>
           <View style={{ flex: 1 }}>
             <ThemedText type="bold">{t('eventForm.splitBill')}</ThemedText>
@@ -71,7 +72,7 @@ export function PotluckSection({ eventId, meId, isHost, guests, splitEnabled }: 
             </ThemedText>
           </View>
           <Switch
-            value={splitEnabled}
+            value={!!splitEnabled}
             disabled={setSplit.isPending}
             onValueChange={(v) => setSplit.mutate(v)}
             trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
@@ -173,8 +174,8 @@ function CategoryBlock({
       {isHost && splitEnabled ? (
         <Segmented<BringMode>
           compact
-          value={category.mode}
-          onChange={(mode) => mode !== category.mode && setMode.mutate({ id: category.id, mode })}
+          value={category.mode ?? 'bring'}
+          onChange={(mode) => mode !== (category.mode ?? 'bring') && setMode.mutate({ id: category.id, mode })}
           options={[
             { value: 'bring', label: t('bring.modeBring') },
             { value: 'split_bill', label: t('bring.modeSplit') },

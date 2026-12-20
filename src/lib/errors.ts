@@ -29,6 +29,13 @@ const DUPLICATE = /duplicate key|already exists|23505/i;
 // Database / API internals nobody should read.
 const RAW = /violates|constraint|syntax error|column |relation |function .* does not exist|invalid input|null value|PGRST|^\{|Unexpected token|JSON|status code|Edge Function|non-2xx/i;
 
+/** "PGRST204 · Could not find the 'x' column… · details · hint" — the real cause, for the UI and the console. */
+export function errorDetail(e: unknown): string {
+  if (!e || typeof e !== 'object') return typeof e === 'string' ? e : '';
+  const { code, message, details, hint } = e as { code?: string; message?: string; details?: string | null; hint?: string | null };
+  return [code, message, details, hint && `hint: ${hint}`].filter(Boolean).join(' · ');
+}
+
 export function errorMessage(e: unknown, fallback: TKey = 'common.somethingWrong'): string {
   const lang = currentLang();
   const message = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
@@ -40,10 +47,17 @@ export function errorMessage(e: unknown, fallback: TKey = 'common.somethingWrong
   if (DUPLICATE.test(message)) return translate(lang, 'error.duplicate');
   const left = message.match(/^Only (\d+) left to claim/);
   if (left) return translate(lang, 'error.onlyLeft', { n: left[1] });
-  for (const [pattern, key] of SERVER) if (pattern.test(message)) return translate(lang, key);
+  for (const [pattern, key] of SERVER) {
+    if (!pattern.test(message)) continue;
+    // RLS refusals say little on their own; keep the cause next to the friendly line.
+    return key === 'error.notAllowed' ? `${translate(lang, key)}
+${errorDetail(e)}` : translate(lang, key);
+  }
   if (RAW.test(message)) {
-    if (__DEV__) console.warn('[error]', message);
-    return translate(lang, fallback);
+    // Never hide a database error behind a generic sentence: show what Supabase said.
+    console.error('[error]', errorDetail(e), e);
+    return `${translate(lang, fallback)}
+${errorDetail(e)}`;
   }
   return message;
 }

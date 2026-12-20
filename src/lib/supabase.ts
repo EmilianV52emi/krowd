@@ -30,8 +30,40 @@ if (Platform.OS !== 'web') {
   });
 }
 
+type PostgrestLikeError = { message: string; code?: string; details?: string | null; hint?: string | null };
+
+/** A Supabase/PostgREST error that keeps code, details and hint (Error alone only has `message`). */
+export class DbError extends Error {
+  code?: string;
+  details?: string | null;
+  hint?: string | null;
+  constructor(e: PostgrestLikeError) {
+    super(e.message);
+    this.name = 'DbError';
+    this.code = e.code;
+    this.details = e.details;
+    this.hint = e.hint;
+  }
+}
+
 /** Unwraps a Supabase response, throwing its error so React Query can surface it. */
-export function unwrap<T>(res: { data: T; error: { message: string } | null }): T {
-  if (res.error) throw new Error(res.error.message);
+export function unwrap<T>(res: { data: T; error: PostgrestLikeError | null }): T {
+  if (res.error) {
+    console.error('[supabase]', { message: res.error.message, code: res.error.code, details: res.error.details, hint: res.error.hint });
+    throw new DbError(res.error);
+  }
   return res.data;
+}
+
+/**
+ * True when the error says a column / table / function isn't in the database (or
+ * PostgREST's schema cache) yet — i.e. a migration hasn't been run. `name` narrows it.
+ */
+export function isMissingSchema(e: unknown, name?: string) {
+  const err = e as PostgrestLikeError | null;
+  if (!err?.message) return false;
+  const missing =
+    ['PGRST204', 'PGRST205', 'PGRST202', '42703', '42P01', '42883'].includes(err.code ?? '') ||
+    /could not find the .* (column|table|function)|column .* does not exist|relation .* does not exist|schema cache/i.test(err.message);
+  return missing && (!name || err.message.includes(name));
 }

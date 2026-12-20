@@ -82,6 +82,9 @@ create table if not exists public.event_bills (
 );
 
 alter table public.event_bills enable row level security;
+-- Explicit, in case default privileges differ; RLS below decides what each row allows.
+grant select, insert, update, delete on public.event_bills to authenticated;
+revoke all on public.event_bills from anon;
 
 drop policy if exists bills_read on public.event_bills;
 create policy bills_read on public.event_bills for select to authenticated
@@ -151,3 +154,7 @@ create policy receipts_update on storage.objects for update to authenticated
 drop policy if exists receipts_delete on storage.objects;
 create policy receipts_delete on storage.objects for delete to authenticated
   using (bucket_id = 'receipts' and public.receipt_host(name));
+
+-- Make the new columns / table visible to the API right away (otherwise PGRST204
+-- "Could not find the 'split_bill_enabled' column … in the schema cache").
+notify pgrst, 'reload schema';
