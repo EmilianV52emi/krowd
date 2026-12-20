@@ -1,5 +1,8 @@
 import { StyleSheet } from 'react-native';
 
+import { ChristmasDesigns } from '@/theme/christmas';
+import { christmasActive, isChristmasDesign } from '@/theme/seasonal';
+
 // Designs the user can pick in Settings. The default, "Late Set": calm nightlife,
 // retro-contemporary. Flat colours, thin lines, one accent (the streetlight amber)
 // for the main action. No glow, no gradients.
@@ -289,10 +292,19 @@ export const Designs = {
   'late-set': lateSet,
   retro,
   minimalist,
+  // Seasonal — only offered while christmasActive() (see src/theme/seasonal.ts).
+  ...ChristmasDesigns,
 } satisfies Record<string, Design>;
 
 export type DesignId = keyof typeof Designs;
 export const DEFAULT_DESIGN: DesignId = 'late-set';
+
+/** Whether a design can be picked / used today (the Christmas ones expire after New Year). */
+export const designAvailable = (id: string): id is DesignId =>
+  id in Designs && (!isChristmasDesign(id) || christmasActive());
+
+/** The designs to offer in Settings, in order. */
+export const availableDesigns = () => (Object.keys(Designs) as DesignId[]).filter(designAvailable);
 
 // The design in use, for sizes that live in style sheets (corners, outlines). Set by the
 // preferences provider before it re-renders; the app remounts its screens on a design change,

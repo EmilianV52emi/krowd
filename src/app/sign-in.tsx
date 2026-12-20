@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SeasonalBackdrop } from '@/components/seasonal-backdrop';
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText, PasswordField, Segmented, TextField } from '@/components/ui';
 import { KROWD_LOGO } from '@/constants/images';
@@ -289,6 +290,7 @@ export default function SignInScreen() {
   if (wide) {
     return (
       <View style={{ flex: 1, flexDirection: 'row', backgroundColor: theme.background }}>
+        <SeasonalBackdrop />
         <View style={[styles.brandPanel, { backgroundColor: theme.backgroundElement, borderRightColor: theme.border }]}>{brand}</View>
         <View style={{ flex: 1, padding: Spacing.five }}>
           {languageSwitch}
@@ -301,6 +303,7 @@ export default function SignInScreen() {
   return (
     // The bottom inset goes on the scroll content instead, so the last link scrolls clear of the home indicator.
     <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: theme.background }}>
+      <SeasonalBackdrop />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         // On the web the page already shrinks to the visible area (public/index.html); avoiding again would jump twice.

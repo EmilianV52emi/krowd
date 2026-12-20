@@ -3,7 +3,7 @@ import '@/lib/local-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 import { Appearance, Platform } from 'react-native';
 
-import { DEFAULT_DESIGN, Designs, setActiveDesign, type DesignId } from '@/constants/theme';
+import { DEFAULT_DESIGN, designAvailable, setActiveDesign, type DesignId } from '@/constants/theme';
 
 // Per-device settings: light/dark, design and push. Kept in local storage like the language.
 
@@ -14,9 +14,11 @@ type Prefs = {
   design: DesignId;
   /** Push notifications on this phone. The in-app activity panel always works. */
   push: boolean;
+  /** Holiday decorations (backdrop motifs, snow on the menu) while the season is on. */
+  seasonalDecor: boolean;
 };
 
-const KEYS = { appearance: 'pypa.appearance', design: 'pypa.design', push: 'pypa.push' } as const;
+const KEYS = { appearance: 'pypa.appearance', design: 'pypa.design', push: 'pypa.push', seasonalDecor: 'krowd.seasonal-decor' } as const;
 
 function read(key: string) {
   try {
@@ -40,8 +42,10 @@ function readPrefs(): Prefs {
   const design = read(KEYS.design);
   return {
     appearance: appearance === 'light' || appearance === 'dark' ? appearance : 'system',
-    design: design && design in Designs ? (design as DesignId) : DEFAULT_DESIGN,
+    // A Christmas design saved before the season ended falls back to the default.
+    design: design && designAvailable(design) ? design : DEFAULT_DESIGN,
     push: read(KEYS.push) !== 'off',
+    seasonalDecor: read(KEYS.seasonalDecor) !== 'off',
   };
 }
 
@@ -52,6 +56,7 @@ type PrefsContext = Prefs & {
   setAppearance: (a: AppearanceSetting) => void;
   setDesign: (d: DesignId) => void;
   setPush: (on: boolean) => void;
+  setSeasonalDecor: (on: boolean) => void;
 };
 
 const Context = createContext<PrefsContext | null>(null);
@@ -84,9 +89,14 @@ export function PreferencesProvider({ children }: PropsWithChildren) {
     setPrefs((p) => ({ ...p, push }));
   }, []);
 
+  const setSeasonalDecor = useCallback((seasonalDecor: boolean) => {
+    write(KEYS.seasonalDecor, seasonalDecor ? null : 'off');
+    setPrefs((p) => ({ ...p, seasonalDecor }));
+  }, []);
+
   const value = useMemo(
-    () => ({ ...prefs, setAppearance, setDesign, setPush }),
-    [prefs, setAppearance, setDesign, setPush],
+    () => ({ ...prefs, setAppearance, setDesign, setPush, setSeasonalDecor }),
+    [prefs, setAppearance, setDesign, setPush, setSeasonalDecor],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

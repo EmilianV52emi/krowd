@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SeasonalBackdrop } from '@/components/seasonal-backdrop';
 import { ThemedText } from '@/components/themed-text';
 import { KROWD_LOGO } from '@/constants/images';
 import { activeDesign, Designs, Gutter, MaxContentWidth, Stroke, WideContentWidth, Radius, SoftOf, Spacing, type ThemeColor } from '@/constants/theme';
@@ -152,6 +153,7 @@ export function Screen({ children, scroll = true, refreshing, onRefresh, footer,
     // minHeight: 0 lets the scroll area shrink when iOS changes the viewport, so the footer
     // (Invite / Edit, Post…) is never pushed below the screen edge.
     <View style={{ flex: 1, minHeight: 0, backgroundColor: theme.background }}>
+      <SeasonalBackdrop />
       {scroll ? (
         <ScrollView
           style={{ flex: 1, minHeight: 0 }}

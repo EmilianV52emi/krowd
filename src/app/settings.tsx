@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Badge, Button, Card, Columns, Divider, Grid, ErrorText, Icon, IconButton, Loading, PasswordField, QueryError, Row, Screen, Section, Segmented, TextField, type IconName } from '@/components/ui';
-import { Designs, Spacing, type DesignId } from '@/constants/theme';
+import { availableDesigns, Designs, Spacing, type DesignId } from '@/constants/theme';
 import { createVerifier, deleteAccount, MIN_PASSWORD, savePassword, useRevokeSession, useSessions, useSignOutOthers, type DeviceSession } from '@/features/account';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
@@ -15,6 +15,7 @@ import { registerForPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/lib/errors';
 import { useAuth, useMe } from '@/providers/auth-provider';
+import { christmasActive } from '@/theme/seasonal';
 
 /** Asks before something destructive; Alert has no buttons on web, so the browser's confirm stands in. */
 function confirm(title: string, body: string, action: string, onConfirm: () => void, cancel: string) {
@@ -53,13 +54,14 @@ export default function SettingsScreen() {
 
             <Section title={t('settings.design')}>
               <Grid minItemWidth={300} maxColumns={2} gap={Spacing.three}>
-                {(Object.keys(Designs) as DesignId[]).map((id) => (
+                {availableDesigns().map((id) => (
                   <DesignCard key={id} id={id} selected={prefs.design === id} onPress={() => prefs.setDesign(id)} />
                 ))}
               </Grid>
               <ThemedText type="small" themeColor="textSecondary">
                 {t('settings.designMore')}
               </ThemedText>
+              <SeasonalToggle />
             </Section>
 
             <Section title={t('profile.language')}>
@@ -162,6 +164,31 @@ function DesignCard({ id, selected, onPress }: { id: DesignId; selected: boolean
       </View>
       {selected ? <Icon name="checkmark-circle" size={24} color="primary" /> : null}
     </Pressable>
+  );
+}
+
+/** Holiday decorations on/off — only shown while the season is on. */
+function SeasonalToggle() {
+  const t = useT();
+  const theme = useTheme();
+  const { seasonalDecor, setSeasonalDecor } = usePreferences();
+  if (!christmasActive()) return null;
+  return (
+    <Row style={{ justifyContent: 'space-between' }} gap={Spacing.three}>
+      <View style={{ flex: 1 }}>
+        <ThemedText type="bold">{t('seasonal.decor')}</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('seasonal.decorHelp')}
+        </ThemedText>
+      </View>
+      <Switch
+        value={seasonalDecor}
+        onValueChange={setSeasonalDecor}
+        trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
+        thumbColor={theme.text}
+        accessibilityLabel={t('seasonal.decor')}
+      />
+    </Row>
   );
 }
 

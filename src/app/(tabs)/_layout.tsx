@@ -4,6 +4,7 @@ import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { Pressable, View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SnowCap } from '@/components/snow-cap';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, BrandMark, Button, type IconName } from '@/components/ui';
 import { Radius, Spacing, Stroke } from '@/constants/theme';
@@ -31,6 +32,7 @@ function CreateButton({ label }: { label: string }) {
   const { colors: theme, shape } = useDesign();
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 52, height: 52 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -48,6 +50,9 @@ function CreateButton({ label }: { label: string }) {
         })}>
         <Ionicons name="add" size={28} color={theme.onPrimary} />
       </Pressable>
+      {/* Holiday snow on the "+" — decorative overlay, the 52 px hit target is unchanged. */}
+      <SnowCap variant="button" />
+      </View>
     </View>
   );
 }
@@ -159,6 +164,12 @@ export default function TabsLayout() {
         tabBarLabelStyle: shape.tabCapsules
           ? { fontFamily: fonts.sansSemiBold, fontSize: 9.5, letterSpacing: 0.6, textTransform: 'uppercase' }
           : { fontFamily: fonts.sansMedium, fontSize: 11 },
+        // Holiday snow along the top edge of the bar (renders nothing outside the season).
+        tabBarBackground: () => (
+          <View style={{ flex: 1, backgroundColor: theme.background }}>
+            <SnowCap variant="bar" />
+          </View>
+        ),
         tabBarStyle: {
           backgroundColor: theme.background,
           borderTopColor: theme.border,
