@@ -54,16 +54,3 @@ export function unwrap<T>(res: { data: T; error: PostgrestLikeError | null }): T
   }
   return res.data;
 }
-
-/**
- * True when the error says a column / table / function isn't in the database (or
- * PostgREST's schema cache) yet — i.e. a migration hasn't been run. `name` narrows it.
- */
-export function isMissingSchema(e: unknown, name?: string) {
-  const err = e as PostgrestLikeError | null;
-  if (!err?.message) return false;
-  const missing =
-    ['PGRST204', 'PGRST205', 'PGRST202', '42703', '42P01', '42883'].includes(err.code ?? '') ||
-    /could not find the .* (column|table|function)|column .* does not exist|relation .* does not exist|schema cache/i.test(err.message);
-  return missing && (!name || err.message.includes(name));
-}

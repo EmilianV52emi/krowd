@@ -486,6 +486,22 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
   check('a public venues bucket exists', bucket?.public === true);
 }
 
+// --- split bill: schema guard. The app relies on all of this with no fallback, so if
+// 20261221000002_split_bill.sql is removed (or dropped from `migrations`), fail loudly.
+{
+  const cols = (await db.query(`select table_name || '.' || column_name c from information_schema.columns
+    where table_schema = 'public' and (table_name, column_name) in
+      (('events', 'split_bill_enabled'), ('potluck_items', 'mode'), ('potluck_contributions', 'is_purchased'),
+       ('event_bills', 'total_amount'), ('event_bills', 'split_count'), ('event_bills', 'receipt_path'))`)).rows.map((r) => r.c);
+  check('split bill columns exist (events, potluck_items, potluck_contributions, event_bills)', cols.length === 6, cols.join(', '));
+  const [rls] = (await db.query(`select relrowsecurity on_ from pg_class where oid = 'public.event_bills'::regclass`)).rows;
+  check('event_bills has RLS on', rls?.on_ === true);
+  const fns = (await db.query(`select proname from pg_proc where proname in ('set_contribution_purchased', 'can_wish', 'receipt_member', 'receipt_host')`)).rows;
+  check('split bill functions exist', fns.length === 4);
+  const pols = (await db.query(`select policyname from pg_policies where policyname like 'receipts_%' or policyname like 'bills_%'`)).rows;
+  check('receipts + bills policies exist', pols.length === 8, `(${pols.length})`);
+}
+
 // --- split bill: shopping list, host ticks, bill, receipts ---------------------------
 {
   const [sp] = await as(U.A, `insert into events (title, starts_at) values ('Split', now() + interval '2 days') returning id`);

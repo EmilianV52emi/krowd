@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { useAuth } from '@/providers/auth-provider';
-import { isMissingSchema, supabase, unwrap } from '@/lib/supabase';
+import { supabase, unwrap } from '@/lib/supabase';
 import type { Coords } from '@/lib/location';
 import type { DiscoverEvent, EventGuest, PartyEvent, PublicEventPreview, RsvpStatus } from '@/lib/types';
 
@@ -100,55 +100,23 @@ export type EventInput = Pick<
   | 'cover_url'
   | 'place_photo_url'
   | 'venue_public'
-> & {
-  /** Left out when the database doesn't have the split bill column yet. */
-  split_bill_enabled?: boolean;
-};
+  | 'split_bill_enabled'
+>;
 
 export function useSaveEvent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, input }: { id?: string; input: EventInput }) => {
-      const run = (row: Partial<EventInput>) =>
-        id
-          ? supabase.from('events').update(row).eq('id', id).select('*').single()
-          : supabase.from('events').insert(row).select('*').single();
-      let res = await run(input);
-      // Split bill migration not run yet: save the party without it instead of failing.
-      if (res.error && isMissingSchema(res.error, 'split_bill_enabled')) {
-        console.warn('[events] split_bill_enabled missing — run supabase/migrations/20261221000002_split_bill.sql', res.error);
-        const { split_bill_enabled: _skip, ...rest } = input;
-        res = await run(rest);
-      }
-      return unwrap(res) as PartyEvent;
+      const q = id
+        ? supabase.from('events').update(input).eq('id', id).select('*').single()
+        : supabase.from('events').insert(input).select('*').single();
+      return unwrap(await q) as PartyEvent;
     },
     onSuccess: (event) => {
       qc.setQueryData(['event', event.id], event);
       qc.invalidateQueries({ queryKey: ['my-events'] });
     },
   });
-}
-
-/**
- * Whether the database has the split bill migration. A cheap `limit 0` probe, asked once;
- * the split bill switches stay hidden until it's there, so nothing breaks before it's run.
- */
-export function useSplitBillReady() {
-  const q = useQuery({
-    queryKey: ['schema', 'split-bill'],
-    staleTime: Infinity,
-    retry: false,
-    queryFn: async () => {
-      const [ev, bills] = await Promise.all([
-        supabase.from('events').select('split_bill_enabled').limit(0),
-        supabase.from('event_bills').select('event_id').limit(0),
-      ]);
-      const error = ev.error ?? bills.error;
-      if (error) console.warn('[split bill] not available yet:', error.code, error.message, error.hint);
-      return !error;
-    },
-  });
-  return q.data === true;
 }
 
 /** Host only: turn split bill on or off after the party exists. */

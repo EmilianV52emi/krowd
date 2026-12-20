@@ -6,8 +6,8 @@ import { OutingForm } from '@/components/outing-form';
 import { Screen, Segmented } from '@/components/ui';
 import { useSaveEvent } from '@/features/events';
 import { useT } from '@/lib/i18n';
-import { isMissingSchema, supabase } from '@/lib/supabase';
-import { errorMessage } from '@/lib/errors';
+import { supabase } from '@/lib/supabase';
+import { errorDetail, errorMessage, withRetry } from '@/lib/errors';
 
 /** One sheet for both "plan a party" and "I'm going out". */
 export default function CreateScreen() {
@@ -48,13 +48,16 @@ function NewParty() {
         onSuccess: async (event) => {
           if (categories.length) {
             const rows = categories.map((c, i) => ({ ...c, event_id: event.id, sort: i }));
-            let { error: catError } = await supabase.from('potluck_items').insert(rows);
-            // Split bill migration not run yet: keep the categories, drop the mode.
-            if (catError && isMissingSchema(catError, 'mode')) {
-              ({ error: catError } = await supabase.from('potluck_items').insert(rows.map(({ mode: _mode, ...r }) => r)));
+            try {
+              // Mobile data drops out; retry network hiccups only.
+              await withRetry(async () => {
+                const { error: catError } = await supabase.from('potluck_items').insert(rows);
+                if (catError) throw Object.assign(new Error(catError.message), catError);
+              });
+            } catch (e) {
+              // The party exists either way (categories can be added on its page); keep the real cause visible.
+              console.error('[create] potluck categories:', errorDetail(e));
             }
-            // The party exists either way; say why the categories didn't make it instead of swallowing it.
-            if (catError) console.error('[create] potluck categories', catError);
           }
           // Public parties are found on Discover; private ones need invites first.
           openAfterCreate(event.visibility === 'public' ? `/event/${event.id}` : `/event/${event.id}/invite`);

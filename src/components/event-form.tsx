@@ -7,7 +7,7 @@ import { PlaceField } from '@/components/place-field';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ErrorText, FieldLabel, Row, Section, Segmented, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useSplitBillReady, type EventInput } from '@/features/events';
+import type { EventInput } from '@/features/events';
 import { BRING_PRESETS } from '@/features/potluck';
 import { useTheme } from '@/hooks/use-theme';
 import { useT, type TKey } from '@/lib/i18n';
@@ -77,9 +77,6 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
   const [categories, setCategories] = useState<TKey[]>(initial ? [] : DEFAULT_CATEGORIES);
   const [splitBill, setSplitBill] = useState(initial?.split_bill_enabled ?? false);
   const [splitKeys, setSplitKeys] = useState<TKey[]>(DEFAULT_SPLIT);
-  // Hidden until the database has the split bill migration.
-  const splitReady = useSplitBillReady();
-  const splitOn = splitReady && splitBill;
 
   const isPublic = visibility === 'public';
   const themeIdeas = t('eventForm.themeIdeas').split('|');
@@ -105,8 +102,7 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
         lat: place?.lat ?? null,
         lng: place?.lng ?? null,
         guest_can_invite: guestCanInvite,
-        // Only sent when the column exists (and when it's on, or the host is turning it off).
-        ...(splitReady ? { split_bill_enabled: splitBill } : {}),
+        split_bill_enabled: splitBill,
         visibility,
         capacity: isPublic ? capacity : null,
         area: area.trim() || place?.city || null,
@@ -118,7 +114,7 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
       categories: BRING_PRESETS.filter((c) => categories.includes(c.key)).map((c) => ({
         name: t(c.key),
         category: c.category,
-        mode: splitOn && splitKeys.includes(c.key) ? 'split_bill' : 'bring',
+        mode: splitBill && splitKeys.includes(c.key) ? 'split_bill' : 'bring',
       })),
     });
 
@@ -217,22 +213,20 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
         </Row>
       ) : null}
 
-      {splitReady ? (
-        <Row style={{ justifyContent: 'space-between' }}>
-          <View style={{ flex: 1 }}>
-            <ThemedText type="bold">{t('eventForm.splitBill')}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {t('eventForm.splitBillHelp')}
-            </ThemedText>
-          </View>
-          <Switch
-            value={splitBill}
-            onValueChange={setSplitBill}
-            trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
-            thumbColor={theme.text}
-          />
-        </Row>
-      ) : null}
+      <Row style={{ justifyContent: 'space-between' }}>
+        <View style={{ flex: 1 }}>
+          <ThemedText type="bold">{t('eventForm.splitBill')}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {t('eventForm.splitBillHelp')}
+          </ThemedText>
+        </View>
+        <Switch
+          value={splitBill}
+          onValueChange={setSplitBill}
+          trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
+          thumbColor={theme.text}
+        />
+      </Row>
 
       {!initial ? (
         <Section title={t('eventForm.bringStart')}>
@@ -252,7 +246,7 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
               );
             })}
           </Row>
-          {splitOn && categories.length ? (
+          {splitBill && categories.length ? (
             <View style={{ gap: Spacing.two }}>
               <FieldLabel>{t('eventForm.splitWhich')}</FieldLabel>
               <Row style={{ flexWrap: 'wrap' }}>

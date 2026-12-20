@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { localeTag } from '@/lib/i18n';
 import { uploadReceipt, type Photo } from '@/lib/photos';
-import { isMissingSchema, supabase, unwrap } from '@/lib/supabase';
+import { supabase, unwrap } from '@/lib/supabase';
 import type { EventBill } from '@/lib/types';
 
 /** The party's bill for its split-bill categories; null until the host fills something in. */
@@ -10,19 +10,14 @@ export function useBill(eventId: string, enabled: boolean) {
   return useQuery({
     queryKey: ['bill', eventId],
     enabled,
-    queryFn: async () => {
-      const res = await supabase
-        .from('event_bills')
-        .select('event_id, total_amount, currency, split_count, receipt_path, updated_at')
-        .eq('event_id', eventId)
-        .maybeSingle();
-      // No event_bills table yet (migration not run): show an empty bill rather than an error screen.
-      if (res.error && isMissingSchema(res.error, 'event_bills')) {
-        console.warn('[bill] event_bills missing — run supabase/migrations/20261221000002_split_bill.sql', res.error);
-        return null;
-      }
-      return unwrap(res) as EventBill | null;
-    },
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from('event_bills')
+          .select('event_id, total_amount, currency, split_count, receipt_path, updated_at')
+          .eq('event_id', eventId)
+          .maybeSingle(),
+      ) as EventBill | null,
   });
 }
 

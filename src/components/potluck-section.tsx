@@ -4,7 +4,7 @@ import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Badge, Chip, ErrorText, Icon, IconButton, Row, Section, Segmented, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
-import { useSetSplitBill, useSplitBillReady } from '@/features/events';
+import { useSetSplitBill } from '@/features/events';
 import {
   BRING_PRESETS,
   CATEGORY_ICON,
@@ -35,7 +35,6 @@ export function PotluckSection({ eventId, meId, isHost, guests, splitEnabled }: 
   const theme = useTheme();
   const potluck = usePotluck(eventId);
   const setSplit = useSetSplitBill(eventId);
-  const splitReady = useSplitBillReady();
 
   const myStatus = guests.find((g) => g.user_id === meId)?.status;
   const canBring = myStatus === 'going' || myStatus === 'maybe';
@@ -63,7 +62,7 @@ export function PotluckSection({ eventId, meId, isHost, guests, splitEnabled }: 
           : t(isHost ? 'bring.hintHost' : canBring ? 'bring.hintGuest' : 'bring.rsvpFirst')}
       </ThemedText>
 
-      {isHost && splitReady ? (
+      {isHost ? (
         <Row style={{ justifyContent: 'space-between' }}>
           <View style={{ flex: 1 }}>
             <ThemedText type="bold">{t('eventForm.splitBill')}</ThemedText>
