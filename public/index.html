@@ -46,6 +46,15 @@
          window.visualViewport; before it runs (or without it) 100dvh is the fallback.
          Without this, iOS slid the visual viewport down on focus and left a black gap above
          the keyboard until the first keystroke. */
+      /* Normally edge to edge (bottom: 0 — the tab bar sits on the screen's bottom edge and
+         pads itself for the home indicator). Only while the keyboard is open does the script
+         below lift the bottom edge above it. A fixed height (100dvh / visualViewport.height)
+         left a strip under the tab bar in standalone mode. */
+      html,
+      body,
+      #root {
+        background-color: var(--app-bg, #0E1120);
+      }
       #root {
         display: flex;
         flex-direction: column;
@@ -53,8 +62,7 @@
         left: 0;
         right: 0;
         top: var(--app-top, 0px);
-        height: 100%;
-        height: var(--app-height, 100dvh);
+        bottom: var(--app-bottom, 0px);
       }
     </style>
   </head>
@@ -69,8 +77,11 @@
         var style = document.documentElement.style;
 
         function sync() {
-          style.setProperty('--app-height', Math.round(vv.height) + 'px');
-          style.setProperty('--app-top', Math.round(vv.offsetTop) + 'px');
+          // What the keyboard (+ AutoFill bar) hides at the bottom of the layout viewport.
+          var hidden = window.innerHeight - (vv.offsetTop + vv.height);
+          var keyboard = hidden > 120;
+          style.setProperty('--app-top', keyboard ? Math.round(vv.offsetTop) + 'px' : '0px');
+          style.setProperty('--app-bottom', keyboard ? Math.round(hidden) + 'px' : '0px');
           // iOS may still nudge the layout viewport; the app is pinned to the visual one.
           if (window.scrollY) window.scrollTo(0, 0);
         }

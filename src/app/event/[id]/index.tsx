@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { Alert, Share, StyleSheet, View } from 'react-native';
 
 import { RSVP_META, UserRow } from '@/components/cards';
@@ -10,6 +11,7 @@ import { ThemedText } from '@/components/themed-text';
 import { WasThereCard } from '@/components/memories';
 import { Avatar, AvatarStack, Badge, Button, Columns, EmptyState, ErrorText, IconButton, Loading, Row, Screen, Section } from '@/components/ui';
 import { TracksSection } from '@/components/tracks';
+import { BANNER_FALLBACK } from '@/constants/images';
 import { Radius, Spacing } from '@/constants/theme';
 import {
   useEvent,
@@ -27,7 +29,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { formatPrice, formatWhen, ticketLine } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { openDirections } from '@/lib/maps';
-import type { EventGuest, PartyEvent, RsvpStatus } from '@/lib/types';
+import type { EventGuest, PartyEvent, RsvpStatus } from '@/lib/types';
 import { errorMessage } from '@/lib/errors';
 import { useMe } from '@/providers/auth-provider';
 
@@ -316,10 +318,20 @@ function Banner({ uri }: { uri: string }) {
   const theme = useTheme();
   const t = useT();
   const credit = usePhotoCredit(uri);
+  const [broken, setBroken] = useState(false);
   return (
     <View style={[styles.banner, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
-      <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
-      {credit ? (
+      <Image
+        source={broken ? BANNER_FALLBACK : { uri }}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        transition={200}
+        onError={(e) => {
+          if (__DEV__) console.warn('[banner] failed to load', uri, e.error);
+          setBroken(true);
+        }}
+      />
+      {credit && !broken ? (
         <ThemedText type="mono" numberOfLines={1} style={styles.credit}>
           {t('banner.credit', { credit })}
         </ThemedText>

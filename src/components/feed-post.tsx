@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ShareSheet } from '@/components/share-sheet';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, IconButton, Row } from '@/components/ui';
+import { BANNER_FALLBACK } from '@/constants/images';
 import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
 import type { SharedPost } from '@/features/share';
 import { useDesignStyles } from '@/hooks/use-design-styles';
@@ -24,9 +25,6 @@ const SCRIM = ['rgba(14,17,32,0)', 'rgba(14,17,32,0.15)', 'rgba(14,17,32,0.7)'] 
 /** '#RRGGBB' + opacity → '#RRGGBBAA' (theme colours are plain hex). */
 const tint = (hex: string, alpha: number) =>
   /^#[0-9a-f]{6}$/i.test(hex) ? hex + Math.round(alpha * 255).toString(16).padStart(2, '0') : hex;
-
-// Bundled with the app (dist/assets), so it shows even when Storage or the network doesn't.
-const FALLBACK = require('../../assets/images/venue-fallback.jpg');
 
 // Venues we've already warned about this session, so the log stays readable.
 const warnedVenues = new Set<string>();
@@ -119,7 +117,10 @@ export function FeedPost({ path, banner, title, subtitle, authorName, authorAvat
               transition={200}
               cachePolicy="memory-disk"
               recyclingKey={banner}
-              onError={() => setBroken(true)}
+              onError={(e) => {
+                if (__DEV__) console.warn('[banner] failed to load', banner, e.error);
+                setBroken(true);
+              }}
             />
             <LinearGradient colors={SCRIM} locations={[0.35, 0.6, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
           </>
@@ -127,7 +128,7 @@ export function FeedPost({ path, banner, title, subtitle, authorName, authorAvat
           // No photo (yet): a bundled night-lights backdrop tinted with the theme, and the
           // name as a typographic poster in cream — same contrast rules as a real photo.
           <View style={styles.poster}>
-            <Image source={FALLBACK} style={StyleSheet.absoluteFill} contentFit="cover" />
+            <Image source={BANNER_FALLBACK} style={StyleSheet.absoluteFill} contentFit="cover" />
             <LinearGradient
               colors={[tint(theme.primary, 0.18), 'rgba(14,17,32,0.25)', tint(theme.accent, 0.18)]}
               start={{ x: 0, y: 0 }}

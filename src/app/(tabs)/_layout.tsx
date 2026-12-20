@@ -146,6 +146,9 @@ export default function TabsLayout() {
   const { wide } = useLayout();
   const requests = useFriendRequests();
   const incoming = requests.data?.incoming.length ?? 0;
+  const insets = useSafeAreaInsets();
+  // Sits on the bottom edge; pads for the home indicator (never less than 12) instead of a fixed height.
+  const bottomPad = Math.max(12, insets.bottom);
   return (
     <Tabs
       tabBar={wide ? (props) => <SideBar {...props} /> : undefined}
@@ -157,7 +160,13 @@ export default function TabsLayout() {
         tabBarLabelStyle: shape.tabCapsules
           ? { fontFamily: fonts.sansSemiBold, fontSize: 9.5, letterSpacing: 0.6, textTransform: 'uppercase' }
           : { fontFamily: fonts.sansMedium, fontSize: 11 },
-        tabBarStyle: { backgroundColor: theme.background, borderTopColor: theme.border, height: 84, paddingTop: 8 },
+        tabBarStyle: {
+          backgroundColor: theme.background,
+          borderTopColor: theme.border,
+          height: 56 + 8 + bottomPad,
+          paddingTop: 8,
+          paddingBottom: bottomPad,
+        },
       }}>
       <Tabs.Screen name="index" options={{ title: t('tabs.home'), tabBarIcon: tabIcon('index') }} />
       <Tabs.Screen name="discover" options={{ title: t('tabs.discover'), tabBarIcon: tabIcon('discover') }} />

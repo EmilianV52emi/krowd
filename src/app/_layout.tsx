@@ -21,6 +21,7 @@ import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 
 import { useNotificationsRealtime } from '@/features/notifications';
 import { useDesign } from '@/hooks/use-theme';
@@ -100,6 +101,14 @@ function RootNavigator() {
     // Back in through "forgot password": ask for the new one straight away.
     if (pendingNewPassword.take()) router.push('/new-password');
   }, [ready]);
+
+  // Web: the page behind the app (overscroll, the strip under the home indicator, the
+  // status bar in standalone mode) takes the design's background, light or dark.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    document.documentElement.style.setProperty('--app-bg', colors.background);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colors.background);
+  }, [colors.background]);
 
   useNotificationsRealtime(ready ? userId : null);
   useNotificationRouting(ready);
