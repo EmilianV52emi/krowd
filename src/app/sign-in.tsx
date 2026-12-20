@@ -10,7 +10,7 @@ import { useLayout } from '@/hooks/use-layout';
 import { useDesign } from '@/hooks/use-theme';
 import { useI18n, type Lang } from '@/lib/i18n';
 import { pendingNewPassword } from '@/lib/pending-password';
-import { supabase } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/lib/errors';
 
 /**
@@ -125,7 +125,7 @@ export default function SignInScreen() {
         {t('signIn.kicker')}
       </ThemedText>
       <ThemedText style={[styles.wordmark, wide && styles.wordmarkWide, { fontFamily: fonts.display }]}>
-        PYPA
+        Krowd
         <ThemedText style={[styles.wordmark, wide && styles.wordmarkWide, { fontFamily: fonts.display, color: theme.primary }]}>.</ThemedText>
       </ThemedText>
       <ThemedText type="heading" themeColor="textSecondary" style={{ fontSize: 26, lineHeight: 31 }}>

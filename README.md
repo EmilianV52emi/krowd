@@ -1,4 +1,4 @@
-# PYPA
+# Krowd
 
 A 100% user-to-user social app for **private parties** and **going out**. There are no admin, promoter or business roles: every user can host a party, post where they're heading, and invite friends. Every permission comes from a relationship (author, host, guest, friend, nearby) and is enforced in Postgres Row Level Security.
 

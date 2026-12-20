@@ -248,11 +248,11 @@ otp_expiry = 3600
 # They pick Romanian or English from the user's metadata `lang`, which the app keeps in sync.
 # On the hosted project, paste the same HTML in Authentication -> Emails -> Magic Link and Confirm signup.
 [auth.email.template.magic_link]
-subject = "PYPA · codul tău / your code: {{ .Token }}"
+subject = "Krowd · codul tău / your code: {{ .Token }}"
 content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.template.confirmation]
-subject = "PYPA · codul tău / your code: {{ .Token }}"
+subject = "Krowd · codul tău / your code: {{ .Token }}"
 content_path = "./supabase/templates/confirmation.html"
 
 # Uncomment to customize email template

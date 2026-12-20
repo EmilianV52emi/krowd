@@ -79,7 +79,7 @@ function SideBar({ state, descriptors, navigation }: BottomTabBarProps) {
         gap: Spacing.five,
       }}>
       <ThemedText style={{ fontFamily: fonts.display, fontSize: 48, lineHeight: 50, paddingHorizontal: Spacing.three }}>
-        PYPA<ThemedText style={{ fontFamily: fonts.display, fontSize: 48, lineHeight: 50, color: theme.primary }}>.</ThemedText>
+        Krowd<ThemedText style={{ fontFamily: fonts.display, fontSize: 48, lineHeight: 50, color: theme.primary }}>.</ThemedText>
       </ThemedText>
 
       <View style={{ gap: Spacing.one }}>

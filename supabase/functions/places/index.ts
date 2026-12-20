@@ -11,7 +11,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 const KEY = Deno.env.get('GOOGLE_PLACES_KEY');
 const GOOGLE = 'https://places.googleapis.com/v1';
 // Wikimedia and Nominatim ask every client to name itself.
-const UA = { 'User-Agent': 'PYPA/1.0 (party app; venue photos)' };
+const UA = { 'User-Agent': 'Krowd/1.0 (party app; venue photos)' };
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
