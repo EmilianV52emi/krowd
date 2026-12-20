@@ -12,13 +12,15 @@ PYPA ships to iPhone testers as a web build (`app.json` → `web.output: "single
 - Every screen must sit in `Screen` (`src/components/ui.tsx`) or use `SafeAreaView` / `useSafeAreaInsets` from `react-native-safe-area-context`. Flag absolute-positioned headers, FABs, sheets (`discover-filters.tsx`, `share-sheet.tsx`, `notifications-drawer.tsx`) that ignore the top or bottom inset.
 - Bottom sheets and tab bars: padding ≥ `insets.bottom`.
 
-## 2. Height
-- No `height: '100vh'` / `window.innerHeight` for full-screen layouts: Safari's toolbar makes them jump. Use flex (`flex: 1`) from `#root`, or `100dvh` in raw CSS.
-- `html, body` keep `overflow: hidden` + `overscroll-behavior: none` (in `public/index.html`); scrolling happens inside `ScrollView`/`FlatList`.
+## 2. Height & keyboard
+- `public/index.html` pins `body` (`position: fixed`) and sizes `#root` to `window.visualViewport` via `--app-top` / `--app-height` (fallback `100dvh`); a `focusin` handler scrolls the field to the centre after the keyboard opens. Don't replace this with `100vh`/`100%`/`100dvh` alone — that brought back the black gap above the keyboard and the cut-off "Post" button.
+- Never `height: '100vh'` / `window.innerHeight` in components; use `flex: 1`. Scrolling happens inside `ScrollView`/`FlatList`.
+- No `KeyboardAvoidingView` on web (`enabled={Platform.OS !== 'web'}`) — it would shrink the screen a second time.
 
 ## 3. Inputs — no auto-zoom
 - iOS zooms into any focused field under 16px. Every `TextInput`, `TextField` (`ui.tsx`) and raw `<input>` (`date-time-field.web.tsx`) needs `fontSize >= 16`. Grep: `fontSize: 1[0-5]` near inputs.
 - `maximum-scale=1` stays in the viewport meta.
+- `TextField` defaults to `autoComplete="off"` (no contacts/password AutoFill bar on search, titles, messages). Fields that ARE personal data pass a real value: `email`, `name`, `current-password`, `new-password`, `one-time-code`.
 
 ## 4. Manifest & install
 - `public/manifest.json`: `display: "standalone"`, `start_url: "/"`, `theme_color`/`background_color` `#0E1120`, icons 192/512 + `maskable`.

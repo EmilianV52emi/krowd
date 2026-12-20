@@ -35,20 +35,26 @@
         -webkit-tap-highlight-color: transparent;
         -webkit-text-size-adjust: 100%;
       }
+      /* The page itself never scrolls (screens scroll inside their own ScrollView), so iOS
+         can't push the whole document up when the keyboard opens. */
+      body {
+        position: fixed;
+        inset: 0;
+      }
+      /* The app covers exactly the *visible* area: below Safari's toolbar and above the
+         keyboard + AutoFill bar. The script below keeps --app-top / --app-height in sync with
+         window.visualViewport; before it runs (or without it) 100dvh is the fallback.
+         Without this, iOS slid the visual viewport down on focus and left a black gap above
+         the keyboard until the first keystroke. */
       #root {
         display: flex;
+        flex-direction: column;
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: var(--app-top, 0px);
         height: 100%;
-        flex: 1;
-      }
-      /* iOS Safari: 100% is the *large* viewport (toolbar hidden), so with body scrolling off
-         the bottom of every screen (e.g. the "Post" button) sat under Safari's toolbar.
-         dvh follows the toolbar, so the app always fits what's actually visible. */
-      @supports (height: 100dvh) {
-        html,
-        body,
-        #root {
-          height: 100dvh;
-        }
+        height: var(--app-height, 100dvh);
       }
     </style>
   </head>
@@ -56,5 +62,48 @@
   <body>
     <noscript>Ai nevoie de JavaScript ca să folosești Krowd.</noscript>
     <div id="root"></div>
+    <script>
+      (function () {
+        var vv = window.visualViewport;
+        if (!vv) return;
+        var style = document.documentElement.style;
+
+        function sync() {
+          style.setProperty('--app-height', Math.round(vv.height) + 'px');
+          style.setProperty('--app-top', Math.round(vv.offsetTop) + 'px');
+          // iOS may still nudge the layout viewport; the app is pinned to the visual one.
+          if (window.scrollY) window.scrollTo(0, 0);
+        }
+        vv.addEventListener('resize', sync);
+        vv.addEventListener('scroll', sync);
+        window.addEventListener('orientationchange', sync);
+        sync();
+
+        // Keep a focused field in the middle of what's left above the keyboard. Wait for the
+        // viewport to finish shrinking (the keyboard animates), else we'd scroll to a stale size.
+        document.addEventListener('focusin', function (e) {
+          var el = e.target;
+          if (!el || !el.matches || !el.matches('input, textarea, select, [contenteditable="true"]')) return;
+          var done = false;
+          function reveal() {
+            if (done || document.activeElement !== el) return;
+            done = true;
+            vv.removeEventListener('resize', onResize);
+            sync();
+            try {
+              el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+            } catch (_) {
+              el.scrollIntoView(false);
+            }
+          }
+          function onResize() {
+            setTimeout(reveal, 60);
+          }
+          vv.addEventListener('resize', onResize);
+          // Hardware keyboard / field already visible: no resize comes.
+          setTimeout(reveal, 400);
+        });
+      })();
+    </script>
   </body>
 </html>

@@ -344,6 +344,10 @@ export function TextField({ label, error, style, ...rest }: TextInputProps & { l
           style,
         ]}
         {...rest}
+        // Search, titles, messages… aren't contact details: without this iOS shows the
+        // AutoFill bar (contacts / passwords) over the keyboard. Auth and profile fields
+        // pass their own value (email, new-password, one-time-code, name).
+        autoComplete={rest.autoComplete ?? 'off'}
       />
       {error ? <ErrorText message={error} /> : null}
     </View>
