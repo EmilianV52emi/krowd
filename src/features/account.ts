@@ -52,10 +52,29 @@ export function deviceLabel() {
   return [model, os].filter(Boolean).join(' · ') || Platform.OS;
 }
 
+const DEVICE_ID_KEY = 'krowd.device-id';
+
+/**
+ * A random id for this browser / PWA / phone, kept in local storage for good — sign-out
+ * doesn't clear it — so signing in again is recognised as the same device, not a new one.
+ */
+export function deviceId(): string | null {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return null; // storage blocked: the server falls back to one row per session
+  }
+}
+
 /** Names the current session so it's recognisable in other devices' lists. Best-effort. */
 export async function touchDevice() {
   const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
-  await supabase.rpc('touch_device', { p_label: deviceLabel(), p_platform: platform });
+  await supabase.rpc('touch_device', { p_label: deviceLabel(), p_platform: platform, p_device_id: deviceId() });
 }
 
 export function useSessions() {

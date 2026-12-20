@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -24,7 +24,7 @@ await db.exec(`
   create table auth.sessions (
     id uuid primary key, user_id uuid references auth.users on delete cascade,
     created_at timestamptz default now(), updated_at timestamptz default now(),
-    refreshed_at timestamp, user_agent text
+    refreshed_at timestamp, user_agent text, not_after timestamptz
   );
   create role anon; create role authenticated;
   grant usage on schema public, extensions, auth to anon, authenticated;
@@ -299,6 +299,19 @@ await as(U.A, 'select revoke_session($1)', [S.laptop], S.phone);
 sessions = await as(U.A, 'select * from my_sessions()', [], S.phone);
 check('A signs the laptop out', sessions.length === 1 && sessions[0].id === S.phone);
 check('its device name is gone too', (await db.query('select 1 from user_devices where session_id = $1', [S.laptop])).rows.length === 0);
+// Same phone signs in again (new session, same device_id): one row, the old session ends.
+{
+  const P1 = '00000000-0000-0000-0000-0000000005c1', P2 = '00000000-0000-0000-0000-0000000005c2', X = '00000000-0000-0000-0000-0000000005c3';
+  await db.query(`insert into auth.sessions (id, user_id, user_agent) values ($1, $3, 'iPhone'), ($2, $3, 'iPhone')`, [P1, P2, U.A]);
+  await as(U.A, `select touch_device('Safari · iOS', 'web', 'dev-iphone-123')`, [], P1);
+  await as(U.A, `select touch_device('Safari · iOS', 'web', 'dev-iphone-123')`, [], P2);
+  const list = await as(U.A, 'select * from my_sessions()', [], P2);
+  check('signing in again on the same device leaves one row for it', list.filter((x) => x.label === 'Safari · iOS').length === 1 && list[0].id === P2);
+  check("and ends that device's older session", (await db.query('select 1 from auth.sessions where id = $1', [P1])).rows.length === 0);
+  check('old app versions (2 arguments) still work', (await as(U.A, `select touch_device('Old', 'web')`, [], S.phone)).length === 1);
+  await db.query(`insert into auth.sessions (id, user_id, user_agent, not_after) values ($1, $2, 'x', now() - interval '1 day')`, [X, U.A]);
+  check('expired sessions are not listed', !(await as(U.A, 'select id from my_sessions()', [], P2)).some((x) => x.id === X));
+}
 await expectError('anon cannot list sessions', async () => {
   await db.exec('set role anon;');
   try {

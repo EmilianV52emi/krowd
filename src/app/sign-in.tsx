@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText, PasswordField, Segmented, TextField } from '@/components/ui';
@@ -26,6 +26,10 @@ export default function SignInScreen() {
   const { colors: theme, fonts, shape } = useDesign();
   const { t, lang, setLanguage } = useI18n();
   const { wide } = useLayout();
+  const insets = useSafeAreaInsets();
+  // Most iPhones (667–852 pt tall): a smaller logo and wordmark so the whole form, down to
+  // "New here? Create account", fits without scrolling.
+  const compact = useWindowDimensions().height < 900;
   const [step, setStep] = useState<Step>('signIn');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -122,14 +126,19 @@ export default function SignInScreen() {
   );
 
   const brand = (
-    <View style={{ gap: Spacing.three }}>
+    <View style={{ gap: compact && !wide ? Spacing.two : Spacing.three }}>
       <ThemedText type="label" themeColor="primary">
         {t('signIn.kicker')}
       </ThemedText>
-      <Image source={KROWD_LOGO} style={{ width: wide ? 140 : 96, height: wide ? 140 : 96 }} contentFit="contain" accessibilityIgnoresInvertColors />
-      <ThemedText style={[styles.wordmark, wide && styles.wordmarkWide, { fontFamily: fonts.display }]}>
+      <Image
+        source={KROWD_LOGO}
+        style={wide ? { width: 140, height: 140 } : compact ? { width: 56, height: 56 } : { width: 80, height: 80 }}
+        contentFit="contain"
+        accessibilityIgnoresInvertColors
+      />
+      <ThemedText style={[styles.wordmark, compact && styles.wordmarkCompact, wide && styles.wordmarkWide, { fontFamily: fonts.display }]}>
         Krowd
-        <ThemedText style={[styles.wordmark, wide && styles.wordmarkWide, { fontFamily: fonts.display, color: theme.primary }]}>.</ThemedText>
+        <ThemedText style={[styles.wordmark, compact && styles.wordmarkCompact, wide && styles.wordmarkWide, { fontFamily: fonts.display, color: theme.primary }]}>.</ThemedText>
       </ThemedText>
       <ThemedText type="heading" themeColor="textSecondary" style={{ fontSize: 26, lineHeight: 31 }}>
         {t('signIn.tagline1')}
@@ -290,13 +299,20 @@ export default function SignInScreen() {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }}>
+    // The bottom inset goes on the scroll content instead, so the last link scrolls clear of the home indicator.
+    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: theme.background }}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         // On the web the page already shrinks to the visible area (public/index.html); avoiding again would jump twice.
         enabled={Platform.OS !== 'web'}
         style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={[
+            styles.container,
+            compact && { gap: Spacing.four },
+            { paddingBottom: Math.max(24, insets.bottom + Spacing.three) },
+          ]}
+          keyboardShouldPersistTaps="handled">
           {languageSwitch}
           {brand}
           {form}
@@ -323,6 +339,7 @@ const styles = StyleSheet.create({
   },
   form: { gap: Spacing.three },
   wordmark: { fontSize: 96, lineHeight: 92, letterSpacing: -1 },
+  wordmarkCompact: { fontSize: 64, lineHeight: 64 },
   wordmarkWide: { fontSize: 168, lineHeight: 160, letterSpacing: -2 },
   brandPanel: { flex: 1, maxWidth: 720, justifyContent: 'center', padding: Spacing.six, borderRightWidth: 1 },
 });
