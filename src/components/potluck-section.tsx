@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Avatar, Chip, ErrorText, Icon, IconButton, Row, Section, TextField } from '@/components/ui';
+import { Avatar, Badge, Chip, ErrorText, Icon, IconButton, Row, Section, Segmented, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
+import { useSetSplitBill } from '@/features/events';
 import {
   BRING_PRESETS,
   CATEGORY_ICON,
@@ -12,28 +13,38 @@ import {
   useDeleteCategory,
   useDeleteContribution,
   usePotluck,
+  useSetCategoryMode,
+  useSetPurchased,
   type BringCategory,
 } from '@/features/potluck';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme } from '@/hooks/use-theme';
+import { errorMessage } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
-import type { EventGuest } from '@/lib/types';
+import type { BringMode, EventGuest } from '@/lib/types';
 
-type Props = { eventId: string; meId: string; isHost: boolean; guests: EventGuest[] };
+type Props = { eventId: string; meId: string; isHost: boolean; guests: EventGuest[]; splitEnabled: boolean };
 
 /**
  * "Who brings what": the host only sets categories (Drinks, Food…);
  * each guest writes in their own words what they bring under each one.
+ * With split bill on, a category can instead be a shared shopping list.
  */
-export function PotluckSection({ eventId, meId, isHost, guests }: Props) {
+export function PotluckSection({ eventId, meId, isHost, guests, splitEnabled }: Props) {
   const t = useT();
+  const theme = useTheme();
   const potluck = usePotluck(eventId);
+  const setSplit = useSetSplitBill(eventId);
 
   const myStatus = guests.find((g) => g.user_id === meId)?.status;
   const canBring = myStatus === 'going' || myStatus === 'maybe';
+  // Anyone on the list who hasn't said no can ask for something on a shopping list.
+  const canWish = !!myStatus && myStatus !== 'declined';
   const profiles = new Map(guests.map((g) => [g.user_id, g.profile]));
   const categories = potluck.data ?? [];
-  const bringers = new Set(categories.flatMap((c) => c.contributions.map((x) => x.user_id))).size;
+  const bringers = new Set(
+    categories.filter((c) => !(splitEnabled && c.mode === 'split_bill')).flatMap((c) => c.contributions.map((x) => x.user_id)),
+  ).size;
 
   return (
     <Section
@@ -51,8 +62,37 @@ export function PotluckSection({ eventId, meId, isHost, guests }: Props) {
           : t(isHost ? 'bring.hintHost' : canBring ? 'bring.hintGuest' : 'bring.rsvpFirst')}
       </ThemedText>
 
+      {isHost ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <ThemedText type="bold">{t('eventForm.splitBill')}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {t('eventForm.splitBillHelp')}
+            </ThemedText>
+          </View>
+          <Switch
+            value={splitEnabled}
+            disabled={setSplit.isPending}
+            onValueChange={(v) => setSplit.mutate(v)}
+            trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
+            thumbColor={theme.text}
+          />
+        </Row>
+      ) : null}
+      {setSplit.error ? <ErrorText message={errorMessage(setSplit.error)} /> : null}
+
       {categories.map((c) => (
-        <CategoryBlock key={c.id} eventId={eventId} category={c} meId={meId} isHost={isHost} canBring={canBring} profiles={profiles} />
+        <CategoryBlock
+          key={c.id}
+          eventId={eventId}
+          category={c}
+          meId={meId}
+          isHost={isHost}
+          canBring={canBring}
+          canWish={canWish}
+          splitEnabled={splitEnabled}
+          profiles={profiles}
+        />
       ))}
 
       {isHost ? <AddCategoryForm eventId={eventId} existing={categories.map((c) => c.name.toLowerCase())} /> : null}
@@ -66,6 +106,8 @@ function CategoryBlock({
   meId,
   isHost,
   canBring,
+  canWish,
+  splitEnabled,
   profiles,
 }: {
   eventId: string;
@@ -73,6 +115,8 @@ function CategoryBlock({
   meId: string;
   isHost: boolean;
   canBring: boolean;
+  canWish: boolean;
+  splitEnabled: boolean;
   profiles: Map<string, EventGuest['profile']>;
 }) {
   const styles = useDesignStyles(makeStyles);
@@ -81,7 +125,15 @@ function CategoryBlock({
   const add = useAddContribution(eventId);
   const remove = useDeleteContribution(eventId);
   const delCategory = useDeleteCategory(eventId);
+  const setMode = useSetCategoryMode(eventId);
+  const setPurchased = useSetPurchased(eventId);
   const [text, setText] = useState('');
+
+  // Turning split bill off for the party keeps each category's choice for later.
+  const split = splitEnabled && category.mode === 'split_bill';
+  const canAdd = split ? canWish : canBring;
+  const bought = category.contributions.filter((c) => c.is_purchased).length;
+  const error = add.error ?? setPurchased.error ?? setMode.error;
 
   const submit = () => {
     const body = text.trim();
@@ -98,12 +150,14 @@ function CategoryBlock({
   return (
     <View style={[styles.block, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
       <Row>
-        <Icon name={CATEGORY_ICON[category.category]} color="primary" />
+        <Icon name={split ? 'cart-outline' : CATEGORY_ICON[category.category]} color="primary" />
         <ThemedText type="bold" numberOfLines={1} style={{ flex: 1 }}>
           {category.name}
         </ThemedText>
         <ThemedText type="mono" themeColor="textSecondary">
-          {category.contributions.length || '—'}
+          {split && category.contributions.length
+            ? t('bring.boughtCount', { done: bought, n: category.contributions.length })
+            : category.contributions.length || '—'}
         </ThemedText>
         {isHost ? (
           <IconButton
@@ -116,16 +170,51 @@ function CategoryBlock({
         ) : null}
       </Row>
 
+      {isHost && splitEnabled ? (
+        <Segmented<BringMode>
+          compact
+          value={category.mode}
+          onChange={(mode) => mode !== category.mode && setMode.mutate({ id: category.id, mode })}
+          options={[
+            { value: 'bring', label: t('bring.modeBring') },
+            { value: 'split_bill', label: t('bring.modeSplit') },
+          ]}
+        />
+      ) : split ? (
+        <View style={{ alignSelf: 'flex-start' }}>
+          <Badge label={t('bring.splitBadge')} color="accent" />
+        </View>
+      ) : null}
+      {split ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {t(isHost ? 'bring.splitHintHost' : 'bring.splitHintGuest')}
+        </ThemedText>
+      ) : null}
+
       {category.contributions.map((c) => {
         const who = profiles.get(c.user_id);
         const mine = c.user_id === meId;
+        const done = split && c.is_purchased;
         return (
           <Row key={c.id} style={{ alignItems: 'flex-start' }}>
+            {split ? (
+              <Pressable
+                disabled={!isHost}
+                onPress={() => setPurchased.mutate({ id: c.id, value: !c.is_purchased })}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: c.is_purchased, disabled: !isHost }}
+                accessibilityLabel={isHost ? t(c.is_purchased ? 'bring.markNotBought' : 'bring.markBought') : c.body}
+                hitSlop={10}>
+                <Icon name={c.is_purchased ? 'checkbox' : 'square-outline'} size={24} color={c.is_purchased ? 'success' : 'textSecondary'} />
+              </Pressable>
+            ) : null}
             <Avatar uri={who?.avatar_url} name={who?.display_name ?? '?'} size={24} />
             <ThemedText style={{ flex: 1 }}>
               <ThemedText type="bold">{mine ? t('card.you') : (who?.display_name.split(' ')[0] ?? t('notif.someone'))}</ThemedText>
               <ThemedText themeColor="textSecondary">{' · '}</ThemedText>
-              {c.body}
+              <ThemedText themeColor={done ? 'textSecondary' : 'text'} style={done ? { textDecorationLine: 'line-through' } : undefined}>
+                {c.body}
+              </ThemedText>
             </ThemedText>
             {mine || isHost ? (
               <IconButton name="close" size={18} color="textSecondary" label={t('common.remove')} onPress={() => remove.mutate(c.id)} />
@@ -134,11 +223,11 @@ function CategoryBlock({
         );
       })}
 
-      {canBring ? (
+      {canAdd ? (
         <Row gap={Spacing.one}>
           <View style={{ flex: 1 }}>
             <TextField
-              placeholder={t('bring.placeholder')}
+              placeholder={t(split ? 'bring.wishPlaceholder' : 'bring.placeholder')}
               value={text}
               onChangeText={setText}
               maxLength={120}
@@ -155,7 +244,7 @@ function CategoryBlock({
           />
         </Row>
       ) : null}
-      {add.error ? <ErrorText message={add.error.message} /> : null}
+      {error ? <ErrorText message={errorMessage(error)} /> : null}
     </View>
   );
 }

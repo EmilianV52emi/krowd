@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IconName } from '@/components/ui';
 import type { TKey } from '@/lib/i18n';
 import { supabase, unwrap } from '@/lib/supabase';
-import type { PotluckCategory, PotluckContribution, PotluckItem } from '@/lib/types';
+import type { BringMode, PotluckCategory, PotluckContribution, PotluckItem } from '@/lib/types';
 
 /** A category the host made ("Drinks"), with what each guest wrote under it. */
 export type BringCategory = PotluckItem & { contributions: PotluckContribution[] };
@@ -34,7 +34,7 @@ function useInvalidate(eventId: string) {
 export function useAddCategory(eventId: string) {
   const onSuccess = useInvalidate(eventId);
   return useMutation({
-    mutationFn: async (v: { name: string; category: PotluckCategory; sort?: number }) =>
+    mutationFn: async (v: { name: string; category: PotluckCategory; sort?: number; mode?: BringMode }) =>
       unwrap(await supabase.from('potluck_items').insert({ ...v, event_id: eventId })),
     onSuccess,
   });
@@ -45,6 +45,39 @@ export function useDeleteCategory(eventId: string) {
   return useMutation({
     mutationFn: async (id: string) => unwrap(await supabase.from('potluck_items').delete().eq('id', id)),
     onSuccess,
+  });
+}
+
+/** Host only: a category is either "each brings something" or a shared shopping list. */
+export function useSetCategoryMode(eventId: string) {
+  const onSettled = useInvalidate(eventId);
+  return useMutation({
+    mutationFn: async (v: { id: string; mode: BringMode }) =>
+      unwrap(await supabase.from('potluck_items').update({ mode: v.mode }).eq('id', v.id)),
+    onSettled,
+  });
+}
+
+/** Host only: tick a shopping-list line as bought. Flips at once, the server confirms. */
+export function useSetPurchased(eventId: string) {
+  const qc = useQueryClient();
+  const key = ['potluck', eventId];
+  return useMutation({
+    mutationFn: async (v: { id: string; value: boolean }) =>
+      unwrap(await supabase.rpc('set_contribution_purchased', { p_id: v.id, p_value: v.value })),
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: key });
+      const before = qc.getQueryData<BringCategory[]>(key);
+      qc.setQueryData<BringCategory[]>(key, (cats) =>
+        cats?.map((c) => ({
+          ...c,
+          contributions: c.contributions.map((x) => (x.id === v.id ? { ...x, is_purchased: v.value } : x)),
+        })),
+      );
+      return { before };
+    },
+    onError: (_e, _v, ctx) => qc.setQueryData(key, ctx?.before),
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 }
 

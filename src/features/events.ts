@@ -93,6 +93,7 @@ export type EventInput = Pick<
   | 'lat'
   | 'lng'
   | 'guest_can_invite'
+  | 'split_bill_enabled'
   | 'visibility'
   | 'capacity'
   | 'area'
@@ -115,6 +116,19 @@ export function useSaveEvent() {
       qc.setQueryData(['event', event.id], event);
       qc.invalidateQueries({ queryKey: ['my-events'] });
     },
+  });
+}
+
+/** Host only: turn split bill on or off after the party exists. */
+export function useSetSplitBill(eventId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (enabled: boolean) =>
+      unwrap(await supabase.from('events').update({ split_bill_enabled: enabled }).eq('id', eventId).select('*').single()) as PartyEvent,
+    onMutate: (enabled) =>
+      qc.setQueryData<PartyEvent | null>(['event', eventId], (e) => (e ? { ...e, split_bill_enabled: enabled } : e)),
+    onSuccess: (event) => qc.setQueryData(['event', eventId], event),
+    onError: () => qc.invalidateQueries({ queryKey: ['event', eventId] }),
   });
 }
 
@@ -245,7 +259,7 @@ export function useJoinByCode() {
   });
 }
 
-/** Live updates for everything on an event screen (guests, potluck). */
+/** Live updates for everything on an event screen (guests, potluck, bill). */
 export function useEventRealtime(eventId: string | undefined) {
   const qc = useQueryClient();
   useEffect(() => {
@@ -262,6 +276,9 @@ export function useEventRealtime(eventId: string | undefined) {
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'potluck_contributions', filter }, () =>
         qc.invalidateQueries({ queryKey: ['potluck', eventId] }),
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'event_bills', filter }, () =>
+        qc.invalidateQueries({ queryKey: ['bill', eventId] }),
       )
       .subscribe();
     return () => {

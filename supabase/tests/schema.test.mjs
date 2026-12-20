@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -484,6 +484,54 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
     (await db.query('select place_photo_url from outings where id = $1', [o.id])).rows[0].place_photo_url === 'https://img/venues/expirat.jpg');
   const [bucket] = (await db.query(`select public from storage.buckets where id = 'venues'`)).rows;
   check('a public venues bucket exists', bucket?.public === true);
+}
+
+// --- split bill: shopping list, host ticks, bill, receipts ---------------------------
+{
+  const [sp] = await as(U.A, `insert into events (title, starts_at) values ('Split', now() + interval '2 days') returning id`);
+  await as(U.A, `insert into event_guests (event_id, user_id, invited_by) values ($1, $2, $3)`, [sp.id, U.B, U.A]);
+  const [food] = await as(U.A, `insert into potluck_items (event_id, name, category) values ($1, 'Food', 'food') returning id`, [sp.id]);
+  const [drinks] = await as(U.A, `insert into potluck_items (event_id, name, category, mode) values ($1, 'Drinks', 'drinks', 'split_bill') returning id`, [sp.id]);
+  check('guest cannot turn split bill on', (await as(U.B, `update events set split_bill_enabled = true where id = $1 returning 1`, [sp.id])).length === 0);
+  await as(U.A, `update events set split_bill_enabled = true where id = $1`, [sp.id]);
+  const [early] = await as(U.B, `insert into potluck_contributions (item_id, event_id, body) values ($1, $2, 'cola') returning id`, [drinks.id, sp.id]);
+  check('an invited guest who has not answered yet can ask for something on a split list', !!early?.id);
+  await expectError('but not write what they bring under a "bring" category',
+    () => as(U.B, `insert into potluck_contributions (item_id, event_id, body) values ($1, $2, 'chips')`, [food.id, sp.id]), 'row-level security');
+  await as(U.B, `select rsvp($1, 'going')`, [sp.id]);
+  const [wish] = await as(U.B, `insert into potluck_contributions (item_id, event_id, body) values ($1, $2, 'tonic') returning id`, [drinks.id, sp.id]);
+  check('a going guest adds to the shopping list', !!wish?.id);
+  await expectError('a guest cannot add a line already ticked',
+    () => as(U.B, `insert into potluck_contributions (item_id, event_id, body, is_purchased) values ($1, $2, 'x', true)`, [drinks.id, sp.id]), 'row-level security');
+  await expectError('a guest cannot tick their own line',
+    () => as(U.B, `update potluck_contributions set is_purchased = true where id = $1`, [wish.id]), 'permission denied');
+  await expectError('a guest cannot tick via the RPC', () => as(U.B, 'select set_contribution_purchased($1, true)', [wish.id]), 'Only the host');
+  await as(U.B, `update potluck_contributions set body = 'tonic water' where id = $1`, [wish.id]);
+  check('a guest can still edit the text', (await as(U.A, 'select body from potluck_contributions where id = $1', [wish.id]))[0].body === 'tonic water');
+  await as(U.A, 'select set_contribution_purchased($1, true)', [wish.id]);
+  check('the host ticks it as bought', (await as(U.B, 'select is_purchased from potluck_contributions where id = $1', [wish.id]))[0].is_purchased === true);
+  check('a stranger cannot see the list', (await as(U.D, 'select 1 from potluck_contributions where id = $1', [wish.id])).length === 0);
+  await expectError('a stranger cannot add to it',
+    () => as(U.D, `insert into potluck_contributions (item_id, event_id, body) values ($1, $2, 'rum')`, [drinks.id, sp.id]), 'row-level security');
+
+  await expectError('a guest cannot create the bill',
+    () => as(U.B, `insert into event_bills (event_id, total_amount) values ($1, 10)`, [sp.id]), 'row-level security');
+  await as(U.A, `insert into event_bills (event_id, total_amount, split_count, receipt_path) values ($1, 182.00, 4, $2)`, [sp.id, `${sp.id}/r.jpg`]);
+  check('guests read the bill', Number((await as(U.B, 'select total_amount from event_bills where event_id = $1', [sp.id]))[0]?.total_amount) === 182);
+  check('a guest cannot change the total', (await as(U.B, `update event_bills set total_amount = 1 where event_id = $1 returning 1`, [sp.id])).length === 0);
+  check('a stranger cannot read the bill', (await as(U.D, 'select 1 from event_bills where event_id = $1', [sp.id])).length === 0);
+  await expectError('a receipt path must sit under the party',
+    () => as(U.A, `update event_bills set receipt_path = 'elsewhere/r.jpg' where event_id = $1`, [sp.id]), 'check constraint');
+
+  const [bucket] = (await db.query(`select public, file_size_limit from storage.buckets where id = 'receipts'`)).rows;
+  check('the receipts bucket is private and capped at 2 MB', bucket?.public === false && Number(bucket.file_size_limit) === 2097152);
+  await db.query(`grant select, insert, update, delete on storage.objects to authenticated`);
+  await as(U.A, `insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [`${sp.id}/r.jpg`]);
+  await expectError('a guest cannot upload a receipt',
+    () => as(U.B, `insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [`${sp.id}/b.jpg`]), 'row-level security');
+  check('a guest can open the receipt', (await as(U.B, `select 1 from storage.objects where bucket_id = 'receipts' and name = $1`, [`${sp.id}/r.jpg`])).length === 1);
+  check('a stranger cannot', (await as(U.D, `select 1 from storage.objects where bucket_id = 'receipts' and name = $1`, [`${sp.id}/r.jpg`])).length === 0);
+  check('a junk object name does not break the policy', (await as(U.B, `select 1 from storage.objects where bucket_id = 'receipts' and name = 'not-a-uuid/x'`)).length === 0);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL CHECKS PASSED');

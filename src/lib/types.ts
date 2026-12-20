@@ -51,6 +51,8 @@ export type PartyEvent = {
   lng: number | null;
   cover_url: string | null;
   guest_can_invite: boolean;
+  /** Some "who brings what" categories can be a shared shopping list with a split receipt. */
+  split_bill_enabled: boolean;
   visibility: EventVisibility;
   capacity: number | null;
   /** Neighbourhood/city shown on Discover before someone joins. */
@@ -104,11 +106,15 @@ export type EventGuest = {
 
 export type PotluckCategory = 'drinks' | 'snacks' | 'food' | 'supplies' | 'other';
 
+/** `bring`: guests write what they bring. `split_bill`: guests ask for things, the host buys them and splits the receipt. */
+export type BringMode = 'bring' | 'split_bill';
+
 export type PotluckItem = {
   id: string;
   event_id: string;
   name: string;
   category: PotluckCategory;
+  mode: BringMode;
   qty_needed: number;
   sort: number;
 };
@@ -120,7 +126,21 @@ export type PotluckContribution = {
   event_id: string;
   user_id: string;
   body: string;
+  /** Split-bill lists only: the host ticked it as bought. */
+  is_purchased: boolean;
   created_at: string;
+};
+
+/** One per party: the receipt for the split-bill categories and how it's shared. */
+export type EventBill = {
+  event_id: string;
+  total_amount: number | null;
+  currency: string;
+  /** null = everyone going. */
+  split_count: number | null;
+  /** Path in the private `receipts` bucket. */
+  receipt_path: string | null;
+  updated_at: string;
 };
 
 export type FriendGroupColor = 'amber' | 'rose' | 'sage' | 'cream';

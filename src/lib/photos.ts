@@ -11,7 +11,7 @@ export type CropRect = { originX: number; originY: number; width: number; height
 
 export class CameraDeniedError extends Error {}
 
-/** Matches the 2 MB file_size_limit on the avatars / covers / memories buckets. */
+/** Matches the 2 MB file_size_limit on the avatars / covers / memories / receipts buckets. */
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 
 /** Opens the camera or the library. No system editor: framing happens in our cropper, the same on every platform. */
@@ -51,6 +51,30 @@ export async function cropPhoto(photo: Photo, rect: CropRect, maxWidth: number):
 /** Uploads a cropped JPEG to <bucket>/<uid>/ and returns its public URL. */
 export async function uploadPhoto(bucket: 'avatars' | 'covers' | 'memories', userId: string, uri: string) {
   const path = `${userId}/${Date.now()}.jpg`;
+  await uploadJpeg(bucket, path, uri);
+  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+}
+
+/**
+ * A receipt photo: no cropper (receipts are long and the whole thing matters), just
+ * scaled to a readable 1400 px and compressed harder if it's still over 2 MB.
+ * Goes to the private `receipts` bucket as <eventId>/<time>.jpg; returns that path.
+ */
+export async function uploadReceipt(eventId: string, photo: Photo) {
+  const width = Math.min(photo.width || 1400, 1400);
+  let uri = '';
+  for (const compress of [0.75, 0.55]) {
+    const image = await ImageManipulator.manipulate(photo.uri).resize({ width }).renderAsync();
+    uri = (await image.saveAsync({ format: SaveFormat.JPEG, compress })).uri;
+    const size = (await (await fetch(uri)).blob()).size;
+    if (size <= MAX_UPLOAD_BYTES) break;
+  }
+  const path = `${eventId}/${Date.now()}.jpg`;
+  await uploadJpeg('receipts', path, uri);
+  return path;
+}
+
+async function uploadJpeg(bucket: 'avatars' | 'covers' | 'memories' | 'receipts', path: string, uri: string) {
   const body = await (await fetch(uri)).arrayBuffer();
   // Same limit as the Storage buckets, checked here so the user gets a clear message without a round trip.
   if (body.byteLength > MAX_UPLOAD_BYTES) throw new Error('Payload too large');
@@ -61,5 +85,4 @@ export async function uploadPhoto(bucket: 'avatars' | 'covers' | 'memories', use
       .upload(path, body, { contentType: 'image/jpeg', upsert: true, cacheControl: '31536000' });
     if (error) throw error;
   });
-  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
 }

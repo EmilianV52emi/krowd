@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Alert, Share, StyleSheet, View } from 'react-native';
 
 import { RSVP_META, UserRow } from '@/components/cards';
+import { BillCard } from '@/components/bill-card';
 import { LocationPreview } from '@/components/event-map';
 import { PotluckSection } from '@/components/potluck-section';
 import { ThemedText } from '@/components/themed-text';
@@ -233,7 +234,9 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
 
             {e.description ? <ThemedText>{e.description}</ThemedText> : null}
 
-            <PotluckSection eventId={e.id} meId={me.id} isHost={isHost} guests={guests.data ?? []} />
+            <PotluckSection eventId={e.id} meId={me.id} isHost={isHost} guests={guests.data ?? []} splitEnabled={e.split_bill_enabled} />
+
+            {e.split_bill_enabled ? <BillCard eventId={e.id} isHost={isHost} goingCount={headcount} /> : null}
 
             <TracksSection
               eventId={e.id}
