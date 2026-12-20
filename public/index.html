@@ -40,6 +40,16 @@
         height: 100%;
         flex: 1;
       }
+      /* iOS Safari: 100% is the *large* viewport (toolbar hidden), so with body scrolling off
+         the bottom of every screen (e.g. the "Post" button) sat under Safari's toolbar.
+         dvh follows the toolbar, so the app always fits what's actually visible. */
+      @supports (height: 100dvh) {
+        html,
+        body,
+        #root {
+          height: 100dvh;
+        }
+      }
     </style>
   </head>
 

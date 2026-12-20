@@ -25,6 +25,9 @@ const SCRIM = ['rgba(14,17,32,0)', 'rgba(14,17,32,0.15)', 'rgba(14,17,32,0.7)'] 
 const tint = (hex: string, alpha: number) =>
   /^#[0-9a-f]{6}$/i.test(hex) ? hex + Math.round(alpha * 255).toString(16).padStart(2, '0') : hex;
 
+// Bundled with the app (dist/assets), so it shows even when Storage or the network doesn't.
+const FALLBACK = require('../../assets/images/venue-fallback.jpg');
+
 // Venues we've already warned about this session, so the log stays readable.
 const warnedVenues = new Set<string>();
 
@@ -121,22 +124,27 @@ export function FeedPost({ path, banner, title, subtitle, authorName, authorAvat
             <LinearGradient colors={SCRIM} locations={[0.35, 0.6, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
           </>
         ) : (
-          // No photo: a typographic poster in the ticket style, on a soft wash of the theme's colours.
+          // No photo (yet): a bundled night-lights backdrop tinted with the theme, and the
+          // name as a typographic poster in cream — same contrast rules as a real photo.
           <View style={styles.poster}>
+            <Image source={FALLBACK} style={StyleSheet.absoluteFill} contentFit="cover" />
             <LinearGradient
-              colors={[tint(theme.primary, 0.22), tint(theme.backgroundElement, 0), tint(theme.accent, 0.18)]}
+              colors={[tint(theme.primary, 0.18), 'rgba(14,17,32,0.25)', tint(theme.accent, 0.18)]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={StyleSheet.absoluteFill}
               pointerEvents="none"
             />
-            <ThemedText type="label" themeColor="primary">
+            <LinearGradient colors={SCRIM} locations={[0.35, 0.6, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+            <ThemedText type="label" style={{ color: CREAM, opacity: 0.85 }}>
               {d.weekday} · {d.day} {d.month}
             </ThemedText>
-            <ThemedText style={{ fontFamily: fonts.display, fontSize: 30, lineHeight: 32, textAlign: 'center' }} numberOfLines={4}>
+            <ThemedText
+              style={{ fontFamily: fonts.display, fontSize: 30, lineHeight: 34, textAlign: 'center', color: CREAM }}
+              numberOfLines={3}>
               {title}
             </ThemedText>
-            <View style={[styles.rule, { backgroundColor: theme.perforation }]} />
+            <View style={[styles.rule, { backgroundColor: CREAM, opacity: 0.5 }]} />
           </View>
         )}
         <View style={styles.overlay} pointerEvents="none">
@@ -226,7 +234,7 @@ const makeStyles = () =>
   StyleSheet.create({
     // 4:3 landscape: compact, so several posts fit on a phone screen.
     banner: { aspectRatio: 4 / 3, borderRadius: Radius.lg, borderWidth: 1, overflow: 'hidden' },
-    poster: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.three },
+    poster: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.three, paddingBottom: 56 },
     rule: { width: 48, height: 1 },
     overlay: {
       position: 'absolute',

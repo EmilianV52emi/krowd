@@ -111,6 +111,8 @@ export function Screen({ children, scroll = true, refreshing, onRefresh, footer,
         styles.screenInner,
         widthStyle,
         header && { paddingTop: insets.top + (layout.wide ? Spacing.five + Spacing.two : Spacing.four) },
+        // Without a footer the last control (a form's submit button) must clear the home indicator.
+        !footer && { paddingBottom: Spacing.six + insets.bottom },
         !scroll && { flex: 1 },
         style,
       ]}>

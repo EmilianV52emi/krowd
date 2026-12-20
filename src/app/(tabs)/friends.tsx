@@ -6,7 +6,7 @@ import { UserRow } from '@/components/cards';
 import { GroupTile, NewGroupTile } from '@/components/group-tile';
 import { ThemedText } from '@/components/themed-text';
 import { Button, EmptyState, Grid, Icon, Loading, Row, Screen, Section, TextField } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Gutter, Spacing } from '@/constants/theme';
 import { useFriendAction, useFriendRequests, useFriends, useProfileSearch } from '@/features/friends';
 import { useFriendGroups } from '@/features/groups';
 import { useLayout } from '@/hooks/use-layout';
@@ -95,8 +95,9 @@ export default function FriendsScreen() {
                   <NewGroupTile />
                 </Row>
               ) : (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }}>
-                  <Row gap={12} style={{ paddingHorizontal: 20 }}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -Gutter.width }}
+                  contentContainerStyle={{ paddingHorizontal: Gutter.width }}>
+                  <Row gap={12}>
                     {(groups.data ?? []).map((g) => (
                       <GroupTile key={g.id} group={g} />
                     ))}

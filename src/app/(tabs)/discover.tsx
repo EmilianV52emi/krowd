@@ -6,7 +6,7 @@ import { OutingPost, PartyPost } from '@/components/feed-post';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState, FilterPill, Grid, Icon, IconButton, Loading, Row, Screen, TextField } from '@/components/ui';
 import { countyAt, countyById, countyCircle, type County } from '@/constants/counties';
-import { Radius, Spacing } from '@/constants/theme';
+import { Gutter, Radius, Spacing } from '@/constants/theme';
 import { useDiscoverEvents } from '@/features/events';
 import { useFeedOutings, useNearbyOutings } from '@/features/outings';
 import { useTheme } from '@/hooks/use-theme';
@@ -160,8 +160,9 @@ export default function DiscoverScreen() {
           <Icon name="chevron-down" size={16} color="textSecondary" />
         </Pressable>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }}>
-          <Row style={{ paddingHorizontal: 20 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -Gutter.width }}
+          contentContainerStyle={{ paddingHorizontal: Gutter.width }}>
+          <Row>
             {presets.map((p) => (
               <FilterPill key={p.label} label={p.label} selected={sameRange(p.range, range)} onPress={() => setRange(p.range)} />
             ))}
