@@ -1,0 +1,5 @@
+{
+  "NSLocationWhenInUseUsageDescription": "PYPA folosește locația ca să-ți arate petreceri și oameni care ies în apropiere și să-ți sugereze localuri din zonă.",
+  "NSPhotoLibraryUsageDescription": "PYPA are nevoie de acces la poze pentru poza de profil și bannerele petrecerilor.",
+  "NSCameraUsageDescription": "PYPA folosește camera ca să-ți faci poza de profil sau un banner pentru petrecere."
+}

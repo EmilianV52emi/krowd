@@ -1,0 +1,371 @@
+import { Image } from 'expo-image';
+import * as Linking from 'expo-linking';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { Alert, Share, StyleSheet, View } from 'react-native';
+
+import { RSVP_META, UserRow } from '@/components/cards';
+import { LocationPreview } from '@/components/event-map';
+import { PotluckSection } from '@/components/potluck-section';
+import { ThemedText } from '@/components/themed-text';
+import { WasThereCard } from '@/components/memories';
+import { Avatar, AvatarStack, Badge, Button, Columns, EmptyState, ErrorText, IconButton, Loading, Row, Screen, Section } from '@/components/ui';
+import { TracksSection } from '@/components/tracks';
+import { Radius, Spacing } from '@/constants/theme';
+import {
+  useEvent,
+  useEventRealtime,
+  useGuests,
+  useJoinPublicEvent,
+  usePublicEventPreview,
+  useRemoveGuest,
+  useRsvp,
+} from '@/features/events';
+import { useReport } from '@/features/friends';
+import { usePhotoCredit } from '@/features/venues';
+import { useDesignStyles } from '@/hooks/use-design-styles';
+import { useTheme } from '@/hooks/use-theme';
+import { formatPrice, formatWhen, ticketLine } from '@/lib/format';
+import { useT } from '@/lib/i18n';
+import { openDirections } from '@/lib/maps';
+import type { EventGuest, PartyEvent, RsvpStatus } from '@/lib/types';
+import { errorMessage } from '@/lib/errors';
+import { useMe } from '@/providers/auth-provider';
+
+const ORDER: RsvpStatus[] = ['going', 'maybe', 'invited', 'declined'];
+
+export default function EventScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const event = useEvent(id);
+  // Not a guest? It may still be a public party from Discover.
+  const preview = usePublicEventPreview(id, event.isSuccess && !event.data);
+  const t = useT();
+
+  if (event.isPending || (event.isSuccess && !event.data && preview.isPending)) return <Loading />;
+  if (event.data) return <EventHub event={event.data} refetch={event.refetch} refreshing={event.isRefetching} />;
+  if (preview.data) return <PublicPreview id={id} />;
+  return (
+    <Screen>
+      <EmptyState icon="lock-closed-outline" title={t('event.notFound')} body={t('event.notFoundBody')} />
+    </Screen>
+  );
+}
+
+/** What someone who isn't on the list sees of a public party: no address until they join. */
+function PublicPreview({ id }: { id: string }) {
+  const styles = useDesignStyles(makeStyles);
+  const t = useT();
+  const theme = useTheme();
+  const preview = usePublicEventPreview(id, true);
+  const join = useJoinPublicEvent(id);
+  const p = preview.data;
+  if (!p) return <Loading />;
+  const full = p.capacity != null && p.going_count >= p.capacity;
+
+  return (
+    <Screen
+      footer={
+        <>
+          {join.error ? <ErrorText message={errorMessage(join.error)} /> : null}
+          <Button
+            title={full ? t('status.full') : t('event.join')}
+            disabled={full}
+            loading={join.isPending}
+            onPress={() => join.mutate()}
+          />
+        </>
+      }>
+      {p.banner_url ? <Banner uri={p.banner_url} /> : null}
+      <View style={{ gap: Spacing.three }}>
+        <ThemedText type="label" themeColor="primary">
+          {ticketLine(p.starts_at)} · {formatPrice(p.ticket_price)}
+        </ThemedText>
+        <ThemedText type="display">{p.title}</ThemedText>
+        <Row>
+          <Avatar uri={p.host_avatar} name={p.host_name} size={26} />
+          <ThemedText type="small" themeColor="textSecondary" style={{ flex: 1 }}>
+            {t('event.hostedBy', { name: p.host_name })}
+            {p.theme ? (
+              <ThemedText type="small" themeColor="accent" italic>
+                {' · '}
+                {t('card.theme', { theme: p.theme })}
+              </ThemedText>
+            ) : null}
+          </ThemedText>
+          <Badge label={t('status.public')} color="primary" />
+        </Row>
+      </View>
+
+      <View style={[styles.place, { borderColor: theme.border }]}>
+        <LocationPreview lat={p.approx_lat} lng={p.approx_lng} approximate />
+        <View style={[styles.placeInfo, { backgroundColor: theme.backgroundElement }]}>
+          <ThemedText type="bold">
+            {p.venue_name ?? (p.area ? t('event.area', { area: p.area }) : t('outing.approxArea'))}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {t('event.addressAfterJoin')}
+          </ThemedText>
+        </View>
+      </View>
+
+      {p.description ? <ThemedText>{p.description}</ThemedText> : null}
+
+      <ThemedText type="mono" themeColor="textSecondary">
+        {p.capacity != null && !full
+          ? `${t('card.goingCount', { n: p.going_count })} · ${t('card.spotsLeft', { n: p.capacity - p.going_count })}`
+          : t('card.goingCount', { n: p.going_count })}
+      </ThemedText>
+    </Screen>
+  );
+}
+
+function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetch: () => void; refreshing: boolean }) {
+  const styles = useDesignStyles(makeStyles);
+  const t = useT();
+  const theme = useTheme();
+  const me = useMe();
+  const guests = useGuests(e.id);
+  const rsvp = useRsvp(e.id);
+  const removeGuest = useRemoveGuest(e.id);
+  const report = useReport();
+  useEventRealtime(e.id);
+
+  const isHost = e.host_id === me.id;
+  const myRow = guests.data?.find((g) => g.user_id === me.id);
+  const host = guests.data?.find((g) => g.user_id === e.host_id)?.profile;
+  const canInvite = isHost || (e.guest_can_invite && !!myRow) || e.visibility === 'public';
+
+  const byStatus = (s: RsvpStatus) => guests.data?.filter((g) => g.status === s) ?? [];
+  const headcount = byStatus('going').reduce((n, g) => n + 1 + g.plus_ones, 0);
+
+  const share = () =>
+    Share.share({
+      message: t('event.shareMessage', {
+        title: e.title,
+        when: formatWhen(e.starts_at),
+        link: Linking.createURL(`/join/${e.invite_code}`),
+      }),
+    });
+
+  const decline = () =>
+    rsvp.mutate({ status: 'declined' }, { onError: (err) => Alert.alert(t('common.error'), errorMessage(err)) });
+
+  const guestMenu = (g: EventGuest) => {
+    if (!isHost || g.user_id === me.id) return router.push(`/user/${g.user_id}`);
+    Alert.alert(g.profile.display_name, undefined, [
+      { text: t('common.viewProfile'), onPress: () => router.push(`/user/${g.user_id}`) },
+      { text: t('event.removeGuest'), style: 'destructive', onPress: () => removeGuest.mutate(g.user_id) },
+      { text: t('common.cancel'), style: 'cancel' },
+    ]);
+  };
+
+  const moreMenu = () =>
+    Alert.alert(e.title, undefined, [
+      { text: t('event.shareInvite'), onPress: share },
+      ...(!isHost
+        ? [
+            {
+              text: t('event.leave'),
+              style: 'destructive' as const,
+              onPress: () => removeGuest.mutate(me.id, { onSuccess: () => router.back() }),
+            },
+            {
+              text: t('common.report'),
+              onPress: () =>
+                report.mutate(
+                  { target_type: 'event', target_id: e.id, reason: t('event.reportReason') },
+                  { onSuccess: () => Alert.alert(t('common.thanks'), t('common.reportReceived')) },
+                ),
+            },
+          ]
+        : []),
+      { text: t('common.cancel'), style: 'cancel' as const },
+    ]);
+
+  return (
+    <Screen
+      wide
+      refreshing={refreshing}
+      onRefresh={() => {
+        refetch();
+        guests.refetch();
+      }}
+      footer={
+        isHost ? (
+          <Row>
+            <Button title={t('event.invite')} icon="person-add-outline" style={{ flex: 1 }} onPress={() => router.push(`/event/${e.id}/invite`)} />
+            <Button title={t('event.edit')} variant="secondary" onPress={() => router.push(`/event/${e.id}/edit`)} />
+          </Row>
+        ) : myRow ? (
+          <RsvpBar status={myRow.status} busy={rsvp.isPending} onRespond={() => router.push(`/event/${e.id}/rsvp`)} onDecline={decline} />
+        ) : null
+      }>
+      <Stack.Screen options={{ headerRight: () => <IconButton name="ellipsis-horizontal" label={t('common.more')} onPress={moreMenu} /> }} />
+
+      <Columns
+        sideWidth={420}
+        main={
+          <>
+            {e.cover_url || e.place_photo_url ? <Banner uri={(e.cover_url ?? e.place_photo_url)!} /> : null}
+            <View style={{ gap: Spacing.three }}>
+              <ThemedText type="label" themeColor="primary">
+                {ticketLine(e.starts_at)}
+                {e.ticket_price != null ? ` · ${formatPrice(e.ticket_price)}` : ''}
+              </ThemedText>
+              <ThemedText type="display">{e.title}</ThemedText>
+              <Row>
+                {host ? <Avatar uri={host.avatar_url} name={host.display_name} size={26} /> : null}
+                <ThemedText type="small" themeColor="textSecondary" style={{ flex: 1 }}>
+                  {isHost ? t('event.hostedByYou') : host ? t('event.hostedBy', { name: host.display_name }) : ''}
+                  {e.theme ? (
+                    <ThemedText type="small" themeColor="accent" italic>
+                      {' · '}
+                      {t('card.theme', { theme: e.theme })}
+                    </ThemedText>
+                  ) : null}
+                </ThemedText>
+                {e.visibility === 'public' ? <Badge label={t('status.public')} color="primary" /> : null}
+              </Row>
+            </View>
+
+            {myRow?.status === 'going' && new Date(e.starts_at) <= new Date() ? <WasThereCard eventId={e.id} /> : null}
+
+            {e.description ? <ThemedText>{e.description}</ThemedText> : null}
+
+            <PotluckSection eventId={e.id} meId={me.id} isHost={isHost} guests={guests.data ?? []} />
+
+            <TracksSection
+              eventId={e.id}
+              meId={me.id}
+              isHost={isHost}
+              partyTitle={e.title}
+              canShare={myRow?.status === 'going' || myRow?.status === 'maybe'}
+            />
+          </>
+        }
+        side={
+          <>
+            {e.lat != null && e.lng != null ? (
+              <View style={[styles.place, { borderColor: theme.border }]}>
+                <LocationPreview lat={e.lat} lng={e.lng} title={e.place_name ?? undefined} />
+                <Row style={[styles.placeInfo, { backgroundColor: theme.backgroundElement, justifyContent: 'space-between' }]}>
+                  <View style={{ flex: 1 }}>
+                    <ThemedText type="bold" numberOfLines={1}>
+                      {e.place_name}
+                    </ThemedText>
+                    {e.address && e.address !== e.place_name ? (
+                      <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                        {e.address}
+                      </ThemedText>
+                    ) : null}
+                  </View>
+                  <Button
+                    small
+                    variant="secondary"
+                    title={t('common.navigate')}
+                    onPress={() => openDirections({ lat: e.lat, lng: e.lng, placeId: e.google_place_id, address: e.address })}
+                  />
+                </Row>
+              </View>
+            ) : null}
+
+            <Section
+              title={t('event.guests', { n: headcount })}
+              action={canInvite ? <Button small variant="ghost" title={t('event.shareLink')} onPress={share} /> : null}>
+              {guests.isPending ? (
+                <Loading />
+              ) : (
+                ORDER.map((s) => {
+                  const list = byStatus(s);
+                  if (!list.length) return null;
+                  return (
+                    <View key={s} style={{ gap: Spacing.two }}>
+                      <Row style={{ justifyContent: 'space-between' }}>
+                        <ThemedText type="label" themeColor={RSVP_META[s].color}>
+                          {t(RSVP_META[s].label)} · {list.length}
+                        </ThemedText>
+                        <AvatarStack people={list.map((g) => g.profile)} size={24} />
+                      </Row>
+                      {list.map((g) => (
+                        <UserRow
+                          key={g.user_id}
+                          user={g.profile}
+                          onPress={() => guestMenu(g)}
+                          subtitle={
+                            g.user_id === e.host_id
+                              ? t('event.host')
+                              : g.plus_ones
+                                ? `@${g.profile.username} · ${t('event.plusOnes', { n: g.plus_ones })}`
+                                : `@${g.profile.username}`
+                          }
+                        />
+                      ))}
+                    </View>
+                  );
+                })
+              )}
+            </Section>
+          </>
+        }
+      />
+    </Screen>
+  );
+}
+
+function Banner({ uri }: { uri: string }) {
+  const styles = useDesignStyles(makeStyles);
+  const theme = useTheme();
+  const t = useT();
+  const credit = usePhotoCredit(uri);
+  return (
+    <View style={[styles.banner, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
+      <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+      {credit ? (
+        <ThemedText type="mono" numberOfLines={1} style={styles.credit}>
+          {t('banner.credit', { credit })}
+        </ThemedText>
+      ) : null}
+    </View>
+  );
+}
+
+function RsvpBar({ status, busy, onRespond, onDecline }: { status: RsvpStatus; busy: boolean; onRespond: () => void; onDecline: () => void }) {
+  const t = useT();
+  if (status === 'invited') {
+    return (
+      <Row>
+        <Button title={t('rsvp.coming')} icon="checkmark" style={{ flex: 1 }} onPress={onRespond} />
+        <Button title={t('rsvp.cantGo')} variant="secondary" loading={busy} onPress={onDecline} />
+      </Row>
+    );
+  }
+  return (
+    <Row style={{ justifyContent: 'space-between' }}>
+      <ThemedText type="label" themeColor={RSVP_META[status].color} style={{ flex: 1 }}>
+        {t('rsvp.you', { status: t(RSVP_META[status].label) })}
+      </ThemedText>
+      {status !== 'declined' ? <Button small variant="ghost" title={t('rsvp.cantGo')} loading={busy} onPress={onDecline} /> : null}
+      <Button small title={status === 'declined' ? t('rsvp.coming') : t('rsvp.change')} onPress={onRespond} />
+    </Row>
+  );
+}
+
+const makeStyles = () =>
+  StyleSheet.create({
+    place: { borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden' },
+    banner: { aspectRatio: 16 / 10, borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden', marginBottom: -Spacing.two },
+    placeInfo: { padding: Spacing.three, gap: 2 },
+    // Cream on a midnight pill, like the feed pills: readable on any photo.
+    credit: {
+      position: 'absolute',
+      right: 8,
+      bottom: 8,
+      maxWidth: '90%',
+      fontSize: 10,
+      color: '#F1E9DA',
+      backgroundColor: 'rgba(14,17,32,0.72)',
+      borderRadius: Radius.pill,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      overflow: 'hidden',
+    },
+  });

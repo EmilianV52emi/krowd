@@ -1,0 +1,10 @@
+# Cloudflare (Workers assets / Pages) and Netlify drop: hashed bundles never change,
+# the HTML shell and manifest must always be fresh so testers get new versions.
+/_expo/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/index.html
+  Cache-Control: no-cache
+
+/manifest.json
+  Cache-Control: no-cache

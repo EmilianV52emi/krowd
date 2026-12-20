@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <!-- viewport-fit=cover: draw under the notch (safe-area insets handle the padding).
+         maximum-scale=1: iOS Safari won't zoom into a focused input; pinch-zoom still works. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <meta name="description" content="Petreceri cu prietenii și oameni care ies în oraș." />
+
+    <!-- PWA: "Add to Home Screen" opens full-screen, without Safari's bars -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#0E1120" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Krowd" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+
+    <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
+    <style id="expo-reset">
+      html,
+      body {
+        height: 100%;
+        /* Same colour as the splash, so there's no white flash before the app paints. */
+        background-color: #0E1120;
+      }
+      body {
+        overflow: hidden;
+        /* No rubber-band bounce of the whole page, no grey tap flash. */
+        overscroll-behavior: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-text-size-adjust: 100%;
+      }
+      #root {
+        display: flex;
+        height: 100%;
+        flex: 1;
+      }
+    </style>
+  </head>
+
+  <body>
+    <noscript>Ai nevoie de JavaScript ca să folosești Krowd.</noscript>
+    <div id="root"></div>
+  </body>
+</html>

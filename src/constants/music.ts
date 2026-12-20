@@ -1,0 +1,23 @@
+/** Genres you can pick on your profile (your usual music). */
+export const GENRES = [
+  'house',
+  'techno',
+  'hip-hop',
+  'r&b',
+  'pop',
+  'reggaeton',
+  'afrobeats',
+  'dancehall',
+  'drum & bass',
+  'disco',
+  'funk',
+  'rock',
+  'indie',
+  'metal',
+  'latin',
+  'k-pop',
+  'manele',
+  'jazz',
+  'country',
+  'throwbacks',
+] as const;

@@ -1,14 +1,21 @@
-/**
- * Learn more about light and dark modes:
- * https://docs.expo.dev/guides/color-schemes/
- */
-
-import { Colors } from '@/constants/theme';
+import { Designs } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { usePreferences } from '@/lib/preferences';
 
-export function useTheme() {
+/** The picked design, in light or dark. */
+export function useDesign() {
+  const { design } = usePreferences();
   const scheme = useColorScheme();
-  const theme = scheme === 'unspecified' ? 'light' : scheme;
+  const d = Designs[design];
+  return { scheme, colors: d.colors[scheme], fonts: d.fonts, shape: d.shape };
+}
 
-  return Colors[theme];
+/** The current palette. */
+export function useTheme() {
+  return useDesign().colors;
+}
+
+/** The current design's font families. */
+export function useThemeFonts() {
+  return useDesign().fonts;
 }

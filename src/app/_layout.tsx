@@ -1,18 +1,171 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DMMono_400Regular, DMMono_500Medium } from '@expo-google-fonts/dm-mono';
+import {
+  HankenGrotesk_400Regular,
+  HankenGrotesk_500Medium,
+  HankenGrotesk_600SemiBold,
+  HankenGrotesk_700Bold,
+} from '@expo-google-fonts/hanken-grotesk';
+import { InstrumentSerif_400Regular, InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument-serif';
+import {
+  Inter_300Light,
+  Inter_300Light_Italic,
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} from '@expo-google-fonts/inter';
+import { SpaceGrotesk_500Medium, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
+import { SpaceMono_400Regular, SpaceMono_400Regular_Italic, SpaceMono_700Bold } from '@expo-google-fonts/space-mono';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useFonts } from 'expo-font';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { useEffect } from 'react';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { useNotificationsRealtime } from '@/features/notifications';
+import { useDesign } from '@/hooks/use-theme';
+import { I18nProvider, useT } from '@/lib/i18n';
+import { pendingInvite } from '@/lib/pending-invite';
+import { pendingNewPassword } from '@/lib/pending-password';
+import { PreferencesProvider, usePreferences } from '@/lib/preferences';
+import { useNotificationRouting } from '@/lib/push';
+import { AuthProvider, useAuth } from '@/providers/auth-provider';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
+});
+
+export default function RootLayout() {
+  // Every design's fonts (see Designs in constants/theme).
+  const [fontsLoaded, fontError] = useFonts({
+    InstrumentSerif_400Regular,
+    InstrumentSerif_400Regular_Italic,
+    HankenGrotesk_400Regular,
+    HankenGrotesk_500Medium,
+    HankenGrotesk_600SemiBold,
+    HankenGrotesk_700Bold,
+    DMMono_400Regular,
+    DMMono_500Medium,
+    // Retro
+    SpaceGrotesk_500Medium,
+    SpaceGrotesk_700Bold,
+    SpaceMono_400Regular,
+    SpaceMono_400Regular_Italic,
+    SpaceMono_700Bold,
+    // Minimalist
+    Inter_300Light,
+    Inter_300Light_Italic,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
+
+  // A font failure falls back to system fonts rather than blocking the app.
+  if (!fontsLoaded && !fontError) return null;
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider>
+        <PreferencesProvider>
+          <AuthProvider>
+            <RootNavigator />
+          </AuthProvider>
+        </PreferencesProvider>
+      </I18nProvider>
+    </QueryClientProvider>
+  );
+}
+
+function RootNavigator() {
+  const t = useT();
+  const { scheme, colors, fonts } = useDesign();
+  // Corners and outlines live in style sheets: a new design remounts the screens so every sheet is rebuilt.
+  const { design } = usePreferences();
+  const { session, profile, loading, userId } = useAuth();
+  const signedIn = !!session;
+  const ready = signedIn && !!profile;
+
+  useEffect(() => {
+    if (!loading) SplashScreen.hideAsync();
+  }, [loading]);
+
+  // Resume an invite link that was opened before sign-in.
+  useEffect(() => {
+    if (!ready) return;
+    const code = pendingInvite.take();
+    if (code) router.push(`/join/${code}`);
+    // Back in through "forgot password": ask for the new one straight away.
+    if (pendingNewPassword.take()) router.push('/new-password');
+  }, [ready]);
+
+  useNotificationsRealtime(ready ? userId : null);
+  useNotificationRouting(ready);
+
+  if (loading) return null;
+
+  const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  const navTheme = {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: colors.primary,
+      background: colors.background,
+      card: colors.background,
+      text: colors.text,
+      border: colors.border,
+      notification: colors.primary,
+    },
+  };
+
+  const modal = { presentation: 'modal' as const };
+
+  return (
+    <ThemeProvider key={design} value={navTheme}>
+      <Stack
+        screenOptions={{
+          headerBackButtonDisplayMode: 'minimal',
+          headerShadowVisible: false,
+          headerTintColor: colors.text,
+          headerStyle: { backgroundColor: colors.background },
+          headerTitleStyle: { fontFamily: fonts.display, fontSize: 22 },
+          contentStyle: { backgroundColor: colors.background },
+        }}>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+        </Stack.Protected>
+
+        <Stack.Protected guard={signedIn && !profile}>
+          <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+        </Stack.Protected>
+
+        <Stack.Protected guard={ready}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="create" options={{ ...modal, title: t('create.title') }} />
+          <Stack.Screen name="group/[id]" options={{ ...modal, title: '' }} />
+          <Stack.Screen name="profile-edit" options={{ ...modal, title: t('profileEdit.title') }} />
+          <Stack.Screen name="settings" options={{ title: t('settings.title') }} />
+          <Stack.Screen name="archive" options={{ title: t('archive.title') }} />
+          <Stack.Screen name="new-password" options={{ ...modal, title: t('newPassword.title') }} />
+          <Stack.Screen name="memory/pick" options={{ ...modal, title: t('memories.pickTitle') }} />
+          <Stack.Screen name="memory/edit" options={{ ...modal, title: t('memories.wasThere') }} />
+          <Stack.Screen name="memory/[id]" options={{ title: '' }} />
+          <Stack.Screen name="user/[id]" options={{ title: '' }} />
+
+          <Stack.Screen name="event/[id]/index" options={{ title: '' }} />
+          <Stack.Screen name="event/[id]/edit" options={{ ...modal, title: t('eventForm.editTitle') }} />
+          <Stack.Screen name="event/[id]/rsvp" options={{ ...modal, title: t('rsvp.title') }} />
+          <Stack.Screen name="event/[id]/invite" options={{ ...modal, title: t('invite.title') }} />
+
+          <Stack.Screen name="outing/[id]" options={{ title: '' }} />
+          <Stack.Screen name="outing/edit" options={{ ...modal, title: t('outingEdit.title') }} />
+        </Stack.Protected>
+
+        {/* Reachable signed-out too; it stashes the code and sends you to sign in. */}
+        <Stack.Screen name="join/[code]" options={{ title: t('join.title') }} />
+      </Stack>
     </ThemeProvider>
   );
 }

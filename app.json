@@ -1,42 +1,90 @@
 {
   "expo": {
-    "name": "party-app",
+    "name": "Krowd",
     "slug": "party-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "partyapp",
+    "scheme": "pypa",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/icon.png",
+      "bundleIdentifier": "com.robertgabriel.partyapp",
+      "supportsTablet": false,
+      "infoPlist": {
+        "CFBundleAllowMixedLocalizations": true
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0E1120",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.robertgabriel.partyapp"
     },
     "web": {
-      "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "output": "single",
+      "favicon": "./assets/images/favicon.png",
+      "name": "Krowd",
+      "shortName": "Krowd",
+      "lang": "ro",
+      "themeColor": "#0E1120",
+      "backgroundColor": "#0E1120"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#0E1120",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 140,
+          "dark": {
+            "backgroundColor": "#0E1120",
+            "image": "./assets/images/splash-icon.png"
+          }
         }
-      ]
+      ],
+      "expo-sqlite",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Krowd uses your location to show parties and people going out near you, and to suggest nearby venues."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#E9A23B"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Krowd needs access to your photos for your profile picture and party banners.",
+          "cameraPermission": "Krowd uses the camera so you can take your profile picture or a party banner."
+        }
+      ],
+      "expo-localization"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "locales": {
+      "en": "./locales/en.json",
+      "ro": "./locales/ro.json"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "fe7f7eab-0de3-4677-a39b-451024fa940a"
+      },
+      "router": {}
+    },
+    "owner": "emilianv52"
   }
 }

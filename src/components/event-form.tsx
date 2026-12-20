@@ -1,0 +1,233 @@
+import { useState } from 'react';
+import { Switch, View } from 'react-native';
+
+import { BannerField } from '@/components/banner-field';
+import { DateTimeField } from '@/components/date-time-field';
+import { PlaceField } from '@/components/place-field';
+import { ThemedText } from '@/components/themed-text';
+import { Button, Chip, ErrorText, FieldLabel, Row, Section, Segmented, TextField } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import type { EventInput } from '@/features/events';
+import { BRING_PRESETS } from '@/features/potluck';
+import { useTheme } from '@/hooks/use-theme';
+import { useT, type TKey } from '@/lib/i18n';
+import type { EventVisibility, PartyEvent, Place, PotluckCategory } from '@/lib/types';
+
+export type EventFormResult = {
+  input: EventInput;
+  /** "Who brings what" categories to start with. */
+  categories: { name: string; category: PotluckCategory }[];
+};
+
+const CAPACITIES = [null, 10, 20, 40, 80] as const;
+const DEFAULT_CATEGORIES: TKey[] = ['bring.preset.drinks', 'bring.preset.snacks'];
+
+function nextSaturdayEvening() {
+  const d = new Date();
+  d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));
+  d.setHours(21, 0, 0, 0);
+  return d;
+}
+
+/** "" → free, "50" / "49,90" → number, anything else → NaN. */
+function parsePrice(s: string) {
+  const v = s.trim().replace(',', '.');
+  if (!v) return null;
+  return /^\d{1,6}(\.\d{1,2})?$/.test(v) ? Number(v) : NaN;
+}
+
+type Props = {
+  initial?: PartyEvent;
+  submitLabel: string;
+  busy: boolean;
+  error?: string | null;
+  onSubmit: (r: EventFormResult) => void;
+};
+
+export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props) {
+  const t = useT();
+  const theme = useTheme();
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [partyTheme, setPartyTheme] = useState(initial?.theme ?? '');
+  const [description, setDescription] = useState(initial?.description ?? '');
+  const [startsAt, setStartsAt] = useState(() => (initial ? new Date(initial.starts_at) : nextSaturdayEvening()));
+  const [now] = useState(() => new Date());
+  const [place, setPlace] = useState<Place | null>(
+    initial?.lat != null && initial.lng != null
+      ? {
+          placeId: initial.google_place_id,
+          name: initial.place_name ?? '',
+          address: initial.address ?? '',
+          lat: initial.lat,
+          lng: initial.lng,
+          city: initial.area,
+          isVenue: initial.venue_public,
+          photoUrl: initial.place_photo_url,
+        }
+      : null,
+  );
+  const [cover, setCover] = useState<string | null>(initial?.cover_url ?? null);
+  const [price, setPrice] = useState(initial?.ticket_price != null ? String(initial.ticket_price) : '');
+  const [visibility, setVisibility] = useState<EventVisibility>(initial?.visibility ?? 'private');
+  const [area, setArea] = useState(initial?.area ?? '');
+  const [capacity, setCapacity] = useState<number | null>(initial?.capacity ?? null);
+  const [guestCanInvite, setGuestCanInvite] = useState(initial?.guest_can_invite ?? false);
+  const [categories, setCategories] = useState<TKey[]>(initial ? [] : DEFAULT_CATEGORIES);
+
+  const isPublic = visibility === 'public';
+  const themeIdeas = t('eventForm.themeIdeas').split('|');
+  const ticketPrice = parsePrice(price);
+  const priceInvalid = Number.isNaN(ticketPrice);
+
+  const pickPlace = (p: Place) => {
+    setPlace(p);
+    if (!area.trim() && p.city) setArea(p.city);
+  };
+
+  const submit = () =>
+    onSubmit({
+      input: {
+        title: title.trim(),
+        theme: partyTheme.trim() || null,
+        description: description.trim() || null,
+        starts_at: startsAt.toISOString(),
+        ends_at: initial?.ends_at && new Date(initial.ends_at) > startsAt ? initial.ends_at : null,
+        place_name: place?.name ?? null,
+        address: place?.address ?? null,
+        google_place_id: place?.placeId ?? null,
+        lat: place?.lat ?? null,
+        lng: place?.lng ?? null,
+        guest_can_invite: guestCanInvite,
+        visibility,
+        capacity: isPublic ? capacity : null,
+        area: area.trim() || place?.city || null,
+        ticket_price: ticketPrice,
+        cover_url: cover,
+        place_photo_url: place?.photoUrl ?? null,
+        venue_public: !!place?.isVenue,
+      },
+      categories: BRING_PRESETS.filter((c) => categories.includes(c.key)).map((c) => ({ name: t(c.key), category: c.category })),
+    });
+
+  return (
+    <View style={{ gap: Spacing.four }}>
+      <TextField label={t('eventForm.name')} placeholder={t('eventForm.namePlaceholder')} value={title} onChangeText={setTitle} maxLength={80} />
+
+      <View style={{ gap: Spacing.two }}>
+        <TextField
+          label={t('eventForm.theme')}
+          placeholder={t('eventForm.themePlaceholder')}
+          value={partyTheme}
+          onChangeText={setPartyTheme}
+          maxLength={80}
+        />
+        <Row style={{ flexWrap: 'wrap' }}>
+          {themeIdeas.map((idea) => (
+            <Chip key={idea} label={idea} selected={partyTheme === idea} onPress={() => setPartyTheme(partyTheme === idea ? '' : idea)} />
+          ))}
+        </Row>
+      </View>
+
+      <DateTimeField label={t('eventForm.starts')} value={startsAt} onChange={setStartsAt} minimumDate={initial ? undefined : now} />
+      <PlaceField label={t('eventForm.where')} value={place} onChange={pickPlace} placeholder={t('eventForm.wherePlaceholder')} />
+
+      <BannerField cover={cover} placePhoto={place?.isVenue ? (place.photoUrl ?? null) : null} title={title} onChange={setCover} />
+
+      <TextField
+        label={t('eventForm.price')}
+        placeholder={t('eventForm.pricePlaceholder')}
+        keyboardType="decimal-pad"
+        value={price}
+        onChangeText={setPrice}
+        maxLength={9}
+        error={priceInvalid ? t('eventForm.priceInvalid') : null}
+      />
+
+      <View style={{ gap: Spacing.two }}>
+        <FieldLabel>{t('eventForm.who')}</FieldLabel>
+        <Segmented
+          value={visibility}
+          onChange={setVisibility}
+          options={[
+            { value: 'private', label: t('eventForm.private') },
+            { value: 'public', label: t('eventForm.public') },
+          ]}
+        />
+        <ThemedText type="small" themeColor="textSecondary">
+          {t(isPublic ? 'eventForm.publicHelp' : 'eventForm.privateHelp')}
+        </ThemedText>
+      </View>
+
+      {isPublic ? (
+        <>
+          <TextField
+            label={t('eventForm.area')}
+            placeholder={t('eventForm.areaPlaceholder')}
+            value={area}
+            onChangeText={setArea}
+            maxLength={80}
+          />
+          <View style={{ gap: Spacing.two }}>
+            <FieldLabel>{t('eventForm.capacity')}</FieldLabel>
+            <Row style={{ flexWrap: 'wrap' }}>
+              {CAPACITIES.map((c) => (
+                <Chip key={c ?? 'none'} label={c ? String(c) : t('eventForm.noLimit')} selected={capacity === c} onPress={() => setCapacity(c)} />
+              ))}
+            </Row>
+          </View>
+        </>
+      ) : null}
+
+      <TextField
+        label={t('eventForm.details')}
+        placeholder={t('eventForm.detailsPlaceholder')}
+        value={description}
+        onChangeText={setDescription}
+        multiline
+        maxLength={1000}
+      />
+
+      {!isPublic ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <ThemedText type="bold">{t('eventForm.guestInvite')}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {t('eventForm.guestInviteHelp')}
+            </ThemedText>
+          </View>
+          <Switch
+            value={guestCanInvite}
+            onValueChange={setGuestCanInvite}
+            trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
+            thumbColor={theme.text}
+          />
+        </Row>
+      ) : null}
+
+      {!initial ? (
+        <Section title={t('eventForm.bringStart')}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {t('eventForm.bringHelp')}
+          </ThemedText>
+          <Row style={{ flexWrap: 'wrap' }}>
+            {BRING_PRESETS.map((c) => {
+              const on = categories.includes(c.key);
+              return (
+                <Chip
+                  key={c.key}
+                  label={t(c.key)}
+                  selected={on}
+                  onPress={() => setCategories(on ? categories.filter((x) => x !== c.key) : [...categories, c.key])}
+                />
+              );
+            })}
+          </Row>
+        </Section>
+      ) : null}
+
+      {isPublic && !place ? <ErrorText message={t('eventForm.needPlace')} /> : null}
+      {error ? <ErrorText message={error} /> : null}
+      <Button title={submitLabel} loading={busy} disabled={!title.trim() || (isPublic && !place) || priceInvalid} onPress={submit} />
+    </View>
+  );
+}

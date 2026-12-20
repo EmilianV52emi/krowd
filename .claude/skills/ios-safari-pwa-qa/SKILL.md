@@ -1,0 +1,41 @@
+---
+name: ios-safari-pwa-qa
+description: QA checklist for PYPA as a PWA on iPhone Safari ("Add to Home Screen"). Use when adding or changing screens, inputs, modals, layout or native modules, or before a web deploy, to catch iOS-only breakage (notch, auto-zoom, 100vh, native APIs that crash on web).
+---
+
+# iOS Safari PWA QA
+
+PYPA ships to iPhone testers as a web build (`app.json` → `web.output: "single"`), installed from Safari. Check every item that touches the change; report each issue as `file:line` with the fix.
+
+## 1. Safe areas (notch / home indicator)
+- `public/index.html` must keep `viewport-fit=cover` and `apple-mobile-web-app-status-bar-style=black-translucent`: content draws under the status bar.
+- Every screen must sit in `Screen` (`src/components/ui.tsx`) or use `SafeAreaView` / `useSafeAreaInsets` from `react-native-safe-area-context`. Flag absolute-positioned headers, FABs, sheets (`discover-filters.tsx`, `share-sheet.tsx`, `notifications-drawer.tsx`) that ignore the top or bottom inset.
+- Bottom sheets and tab bars: padding ≥ `insets.bottom`.
+
+## 2. Height
+- No `height: '100vh'` / `window.innerHeight` for full-screen layouts: Safari's toolbar makes them jump. Use flex (`flex: 1`) from `#root`, or `100dvh` in raw CSS.
+- `html, body` keep `overflow: hidden` + `overscroll-behavior: none` (in `public/index.html`); scrolling happens inside `ScrollView`/`FlatList`.
+
+## 3. Inputs — no auto-zoom
+- iOS zooms into any focused field under 16px. Every `TextInput`, `TextField` (`ui.tsx`) and raw `<input>` (`date-time-field.web.tsx`) needs `fontSize >= 16`. Grep: `fontSize: 1[0-5]` near inputs.
+- `maximum-scale=1` stays in the viewport meta.
+
+## 4. Manifest & install
+- `public/manifest.json`: `display: "standalone"`, `start_url: "/"`, `theme_color`/`background_color` `#0E1120`, icons 192/512 + `maskable`.
+- `public/apple-touch-icon.png` (180 px, opaque) is linked from `public/index.html`.
+- After `npx expo export -p web`, `dist/` must contain `manifest.json`, `apple-touch-icon.png`, `icons/`, `_headers`.
+
+## 5. Native-only APIs need a web path
+A module that crashes or is missing on web must have a `*.web.ts(x)` sibling or a `Platform.OS === 'web'` guard. Existing pairs — keep them in sync when the native file's exports change:
+
+| Native | Web |
+|---|---|
+| `src/components/event-map.tsx` (react-native-maps) | `event-map.web.tsx` (Google / Apple Maps buttons) |
+| `src/components/date-time-field.tsx` (datetimepicker) | `date-time-field.web.tsx` (`<input type="datetime-local">`) |
+| `src/lib/push.ts` (expo-notifications) | `push.web.ts` (no-op; in-app bell still works) |
+| `src/lib/local-storage.ts` (expo-sqlite) | `local-storage.web.ts` |
+
+Grep new imports of `react-native-maps`, `expo-notifications`, `expo-haptics`, `@react-native-community/datetimepicker`, `expo-glass-effect`, `@expo/ui`, `expo-sqlite` outside these files and flag them.
+
+## 6. Known iOS PWA limits (don't "fix", just don't regress)
+No web push, no offline (no service worker on purpose), separate login from Safari, storage may be evicted after weeks unused, camera = iOS file picker.

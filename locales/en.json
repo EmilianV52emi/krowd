@@ -1,0 +1,5 @@
+{
+  "NSLocationWhenInUseUsageDescription": "PYPA uses your location to show parties and people going out near you, and to suggest nearby venues.",
+  "NSPhotoLibraryUsageDescription": "PYPA needs access to your photos for your profile picture and party banners.",
+  "NSCameraUsageDescription": "PYPA uses the camera so you can take your profile picture or a party banner."
+}
