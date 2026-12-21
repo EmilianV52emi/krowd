@@ -99,7 +99,6 @@ export type EventGuest = {
   user_id: string;
   invited_by: string | null;
   status: RsvpStatus;
-  plus_ones: number;
   responded_at: string | null;
   profile: Pick<Profile, 'id' | 'username' | 'display_name' | 'avatar_url'>;
 };

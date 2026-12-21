@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -132,7 +132,7 @@ console.log('  vibe =', JSON.stringify(vibe));
 check('vibe ready with 3 respondents', vibe.ready === true && vibe.respondents === 3);
 check('house is top genre', vibe.genres[0].genre === 'house');
 check('country vetoed out of top genres', !vibe.genres.some((g) => g.genre === 'country') && vibe.avoid.includes('country'));
-check('energy is weighted median (4: weights 0.5@2, 1.5@4, 1.5@5)', Number(vibe.energy) === 4, `got ${vibe.energy}`);
+check('energy is weighted median (4: weights 0.5@2, 1@4, 1@5 — no +1s)', Number(vibe.energy) === 4, `got ${vibe.energy}`);
 check('song request captured', vibe.requests.length === 1);
 const many = ['country', 'pop', 'rock', 'indie', 'metal', 'latin', 'k-pop', 'jazz', 'funk', 'disco'];
 await as(U.C, `select rsvp($1, 'maybe', 0, $2)`, [ev.id, { genres: many, energy: 2, era: 0.2 }]);
@@ -212,9 +212,11 @@ check('D joined as going and now sees the address',
   (await as(U.D, 'select address from events where id = $1', [pub.id]))[0]?.address === 'Str. Secretă 7');
 check('B got a notification about D joining',
   (await as(U.B, `select 1 from notifications where kind = 'rsvp' and actor_id = $1`, [U.D])).length === 1);
-await expectError('+1s cannot exceed capacity', () => as(U.D, `select rsvp($1, 'going', 2)`, [pub.id]), 'full');
 await as(U.D, `select rsvp($1, 'going', 1)`, [pub.id]);
-check('headcount counts +1s', (await as(U.D, 'select going_count from discover_events(44.44, 26.10, 5000)'))[0].going_count === 3);
+check('a +1 from an old app is ignored: only people on the list count',
+  (await as(U.D, 'select going_count from discover_events(44.44, 26.10, 5000)'))[0].going_count === 2
+  && (await as(U.D, 'select plus_ones from event_guests where event_id = $1 and user_id = $2', [pub.id, U.D]))[0].plus_ones === 0);
+await as(U.B, 'update events set capacity = 2 where id = $1', [pub.id]);
 await expectError('a full party cannot be joined', () => as(U.A, 'select join_public_event($1)', [pub.id]), 'full');
 await expectError('a private party cannot be joined publicly', () => as(U.D, 'select join_public_event($1)', [ev.id]), 'not open');
 await as(U.B, 'select block_user($1)', [U.C]);

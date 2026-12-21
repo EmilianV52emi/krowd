@@ -30,7 +30,7 @@ const MAX_PEOPLE = 500;
 type Props = {
   eventId: string;
   isHost: boolean;
-  /** Everyone going, +1s included: the default split. */
+  /** Everyone going: the default split. */
   goingCount: number;
 };
 

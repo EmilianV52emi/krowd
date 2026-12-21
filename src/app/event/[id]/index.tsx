@@ -138,7 +138,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
   const canInvite = isHost || (e.guest_can_invite && !!myRow) || e.visibility === 'public';
 
   const byStatus = (s: RsvpStatus) => guests.data?.filter((g) => g.status === s) ?? [];
-  const headcount = byStatus('going').reduce((n, g) => n + 1 + g.plus_ones, 0);
+  const headcount = byStatus('going').length;
 
   const share = () =>
     Share.share({
@@ -296,11 +296,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
                           user={g.profile}
                           onPress={() => guestMenu(g)}
                           subtitle={
-                            g.user_id === e.host_id
-                              ? t('event.host')
-                              : g.plus_ones
-                                ? `@${g.profile.username} · ${t('event.plusOnes', { n: g.plus_ones })}`
-                                : `@${g.profile.username}`
+                            g.user_id === e.host_id ? t('event.host') : `@${g.profile.username}`
                           }
                         />
                       ))}

@@ -5,17 +5,18 @@ import { View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { LinkComposer, TrackRow } from '@/components/tracks';
-import { Button, Chip, EmptyState, ErrorText, Loading, Row, Screen, Section } from '@/components/ui';
+import { Button, EmptyState, ErrorText, Loading, Screen, Section } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useEvent, useGuests, useRsvp } from '@/features/events';
 import { addTracks, removeTracks, useTracks } from '@/features/tracks';
 import { useT } from '@/lib/i18n';
 import type { MusicLink } from '@/lib/music-links';
-import type { EventGuest, EventTrack } from '@/lib/types';
+import type { EventTrack } from '@/lib/types';
+
 import { errorMessage } from '@/lib/errors';
 import { useMe } from '@/providers/auth-provider';
 
-/** "I'm coming": who you're bringing, and the songs / playlists you'd like to hear. */
+/** "I'm coming": the songs / playlists you'd like to hear. Friends come via the invite link, not as +1s. */
 export default function RsvpScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const me = useMe();
@@ -32,17 +33,26 @@ export default function RsvpScreen() {
     <RsvpForm
       eventId={id}
       isHost={event.data?.host_id === me.id}
-      mine={mine}
+      guestsCanInvite={!!event.data?.guest_can_invite}
       myTracks={(tracks.data ?? []).filter((tr) => tr.user_id === me.id)}
     />
   );
 }
 
-function RsvpForm({ eventId, isHost, mine, myTracks }: { eventId: string; isHost: boolean; mine: EventGuest; myTracks: EventTrack[] }) {
+function RsvpForm({
+  eventId,
+  isHost,
+  guestsCanInvite,
+  myTracks,
+}: {
+  eventId: string;
+  isHost: boolean;
+  guestsCanInvite: boolean;
+  myTracks: EventTrack[];
+}) {
   const t = useT();
   const qc = useQueryClient();
   const rsvp = useRsvp(eventId);
-  const [plusOnes, setPlusOnes] = useState(mine.plus_ones);
   // Links already shared stay unless removed; new ones are saved with the answer.
   const [kept, setKept] = useState(myTracks);
   const [added, setAdded] = useState<MusicLink[]>([]);
@@ -60,7 +70,7 @@ function RsvpForm({ eventId, isHost, mine, myTracks }: { eventId: string; isHost
     setError(null);
     try {
       // There's no "maybe" any more: answering means you're coming (an old "maybe" becomes "going").
-      await rsvp.mutateAsync({ status: 'going', plusOnes });
+      await rsvp.mutateAsync({ status: 'going' });
       await removeTracks(myTracks.filter((m) => !kept.includes(m)).map((m) => m.id));
       await addTracks(eventId, added);
       qc.invalidateQueries({ queryKey: ['tracks', eventId] });
@@ -80,14 +90,6 @@ function RsvpForm({ eventId, isHost, mine, myTracks }: { eventId: string; isHost
           <Button title={isHost ? t('common.save') : t('rsvp.coming')} loading={saving} onPress={submit} />
         </>
       }>
-      <Section title={t('rsvp.plusOnes')}>
-        <Row>
-          {[0, 1, 2, 3].map((n) => (
-            <Chip key={n} label={n ? `+${n}` : t('rsvp.justMe')} selected={plusOnes === n} onPress={() => setPlusOnes(n)} />
-          ))}
-        </Row>
-      </Section>
-
       <Section title={t('tracks.yours')}>
         <ThemedText type="small" themeColor="textSecondary" style={{ marginTop: -Spacing.two }}>
           {t('tracks.help')}
@@ -109,6 +111,12 @@ function RsvpForm({ eventId, isHost, mine, myTracks }: { eventId: string; isHost
           </View>
         ) : null}
       </Section>
+
+      {guestsCanInvite && !isHost ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('rsvp.bringFriend')}
+        </ThemedText>
+      ) : null}
     </Screen>
   );
 }

@@ -143,8 +143,9 @@ export function useDeleteEvent() {
 export function useRsvp(eventId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { status: Exclude<RsvpStatus, 'invited'>; plusOnes?: number }) =>
-      unwrap(await supabase.rpc('rsvp', { p_event: eventId, p_status: v.status, p_plus_ones: v.plusOnes ?? 0 })),
+    // No +1s: p_plus_ones keeps its default (0); bringing a friend means sending them the invite.
+    mutationFn: async (v: { status: Exclude<RsvpStatus, 'invited'> }) =>
+      unwrap(await supabase.rpc('rsvp', { p_event: eventId, p_status: v.status })),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['guests', eventId] });
       qc.invalidateQueries({ queryKey: ['event', eventId] });
