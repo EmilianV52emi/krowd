@@ -16,52 +16,104 @@ import {
   useSaveBill,
   useUploadReceipt,
 } from '@/features/bill';
+import { usePotluck } from '@/features/potluck';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useInFlight } from '@/hooks/use-in-flight';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { CameraDeniedError, takeOrChoose } from '@/lib/photos';
-import type { EventBill } from '@/lib/types';
+import type { EventBill, EventGuest } from '@/lib/types';
 
 const DEFAULT_CURRENCY = 'RON';
 const MAX_PEOPLE = 500;
 
 type Props = {
   eventId: string;
-  isHost: boolean;
-  /** Everyone going: the default split. */
-  goingCount: number;
+  meId: string;
+  hostId: string;
+  /** Who buys and paid: the host unless they picked someone going. */
+  shopperId: string;
+  /** Everyone going: the default split, and who can be the shopper. */
+  going: EventGuest[];
 };
 
 /**
- * The receipt for the split-bill categories: the host uploads it, enters the total
- * and how many people share it; everyone sees what they owe.
+ * The receipt for the split-bill categories: the shopper (the host by default)
+ * uploads it, enters the total and how many people share it; everyone sees what
+ * they owe and to whom.
  */
-export function BillCard({ eventId, isHost, goingCount }: Props) {
+export function BillCard({ eventId, meId, hostId, shopperId, going }: Props) {
   const t = useT();
   const bill = useBill(eventId, true);
+  const isHost = meId === hostId;
+  const goingCount = going.length;
+  const shopperName = going.find((g) => g.user_id === shopperId)?.profile?.display_name.split(' ')[0] ?? t('notif.someone');
+  const payer = shopperId === meId ? null : shopperName;
 
   return (
     <Section title={t('bill.title')}>
       {bill.isPending ? (
         <Loading />
-      ) : isHost ? (
-        // Remount after each save so the form starts from what's stored.
-        <HostBill key={bill.data?.updated_at ?? 'new'} eventId={eventId} bill={bill.data ?? null} goingCount={goingCount} />
       ) : (
-        <GuestBill bill={bill.data ?? null} goingCount={goingCount} />
+        <>
+          {isHost ? <ShopperPicker eventId={eventId} meId={meId} hostId={hostId} shopperId={shopperId} going={going} /> : null}
+          {isHost || shopperId === meId ? (
+            // Remount when the stored numbers change so the form starts from them.
+            <HostBill
+              key={`${bill.data?.total_amount ?? ''}|${bill.data?.split_count ?? ''}`}
+              eventId={eventId}
+              bill={bill.data ?? null}
+              goingCount={goingCount}
+              payer={payer}
+            />
+          ) : (
+            <GuestBill bill={bill.data ?? null} goingCount={goingCount} payer={payer} />
+          )}
+        </>
       )}
     </Section>
   );
 }
 
-function GuestBill({ bill, goingCount }: { bill: EventBill | null; goingCount: number }) {
+/** Host only: hand the shopping (and the receipt) to someone going, or keep it. */
+function ShopperPicker({ eventId, meId, hostId, shopperId, going }: Props) {
+  const t = useT();
+  const save = useSaveBill(eventId);
+  const once = useInFlight();
+  const pickShopper = (id: string) =>
+    id !== shopperId && once('shopper', (done) => save.mutate({ shopper_id: id === hostId ? null : id }, { onSettled: done }));
+
+  return (
+    <View style={{ gap: Spacing.two }}>
+      <View>
+        <FieldLabel>{t('bill.shopper')}</FieldLabel>
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('bill.shopperHelp')}
+        </ThemedText>
+      </View>
+      <Row style={{ flexWrap: 'wrap' }}>
+        {going.map((g) => (
+          <Chip
+            key={g.user_id}
+            icon={g.user_id === shopperId ? 'bag-handle' : undefined}
+            label={g.user_id === meId ? t('card.you') : (g.profile.display_name.split(' ')[0] ?? t('notif.someone'))}
+            selected={g.user_id === shopperId}
+            onPress={save.isPending ? undefined : () => pickShopper(g.user_id)}
+          />
+        ))}
+      </Row>
+      {save.error ? <ErrorText message={errorMessage(save.error)} /> : null}
+    </View>
+  );
+}
+
+function GuestBill({ bill, goingCount, payer }: { bill: EventBill | null; goingCount: number; payer: string | null }) {
   const t = useT();
   const total = bill?.total_amount != null ? Number(bill.total_amount) : null;
   return (
     <>
-      <Summary total={total} people={bill?.split_count ?? goingCount} currency={bill?.currency ?? DEFAULT_CURRENCY} />
+      <Summary total={total} people={bill?.split_count ?? goingCount} currency={bill?.currency ?? DEFAULT_CURRENCY} payer={payer} />
       {bill?.receipt_path ? <Receipt path={bill.receipt_path} /> : null}
       {total == null && !bill?.receipt_path ? (
         <ThemedText type="small" themeColor="textSecondary">
@@ -72,8 +124,21 @@ function GuestBill({ bill, goingCount }: { bill: EventBill | null; goingCount: n
   );
 }
 
-function HostBill({ eventId, bill, goingCount }: { eventId: string; bill: EventBill | null; goingCount: number }) {
+/** The host's or the shopper's editor. */
+function HostBill({
+  eventId,
+  bill,
+  goingCount,
+  payer,
+}: {
+  eventId: string;
+  bill: EventBill | null;
+  goingCount: number;
+  payer: string | null;
+}) {
   const t = useT();
+  const potluck = usePotluck(eventId);
+  const hasPersonal = potluck.data?.some((c) => c.mode === 'split_bill' && c.contributions.some((x) => x.is_personal)) ?? false;
   const save = useSaveBill(eventId);
   const upload = useUploadReceipt(eventId);
   const removeReceipt = useRemoveReceipt(eventId);
@@ -121,7 +186,7 @@ function HostBill({ eventId, bill, goingCount }: { eventId: string; bill: EventB
 
   return (
     <>
-      <Summary total={invalid ? null : total} people={people} currency={currency} />
+      <Summary total={invalid ? null : total} people={people} currency={currency} payer={payer} />
 
       {bill?.receipt_path ? <Receipt path={bill.receipt_path} /> : null}
       <Row>
@@ -155,6 +220,11 @@ function HostBill({ eventId, bill, goingCount }: { eventId: string; bill: EventB
         maxLength={10}
         error={invalid ? t('bill.invalidAmount') : null}
       />
+      {hasPersonal ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('bill.personalLines')}
+        </ThemedText>
+      ) : null}
 
       <View style={{ gap: Spacing.two }}>
         <FieldLabel>{t('bill.splitBetween')}</FieldLabel>
@@ -201,8 +271,11 @@ function HostBill({ eventId, bill, goingCount }: { eventId: string; bill: EventB
   );
 }
 
-/** "45,50 RON / persoană" big, "182,00 RON ÷ 4 persoane" under it. */
-function Summary({ total, people, currency }: { total: number | null; people: number; currency: string }) {
+/**
+ * "45,50 RON / persoană" big, "182,00 RON ÷ 4 persoane" under it, then who to pay
+ * (`payer`: the shopper's name, or null when you're the one who paid).
+ */
+function Summary({ total, people, currency, payer }: { total: number | null; people: number; currency: string; payer: string | null }) {
   const styles = useDesignStyles(makeStyles);
   const t = useT();
   const theme = useTheme();
@@ -216,6 +289,9 @@ function Summary({ total, people, currency }: { total: number | null; people: nu
           </ThemedText>
           <ThemedText type="mono" themeColor="textSecondary">
             {t('bill.formula', { total: formatMoney(total!, currency), people: t('bill.people', { n: people }) })}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {payer ? t('bill.payTo', { name: payer }) : t('bill.youPaid')}
           </ThemedText>
         </>
       ) : (

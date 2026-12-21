@@ -132,6 +132,8 @@ export type PotluckContribution = {
   body: string;
   /** Split-bill lists only: the host ticked it as bought. */
   is_purchased: boolean;
+  /** Split-bill lists only: the owner pays for it, it stays out of the total. */
+  is_personal: boolean;
   created_at: string;
 };
 
@@ -144,6 +146,8 @@ export type EventBill = {
   split_count: number | null;
   /** Path in the private `receipts` bucket. */
   receipt_path: string | null;
+  /** Who buys and pays; null = the host. */
+  shopper_id: string | null;
   updated_at: string;
 };
 

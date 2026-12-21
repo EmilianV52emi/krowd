@@ -14,6 +14,7 @@ import {
   useDeleteContribution,
   usePotluck,
   useSetCategoryMode,
+  useSetPersonal,
   useSetPurchased,
   type BringCategory,
 } from '@/features/potluck';
@@ -24,14 +25,23 @@ import { errorMessage } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import type { BringMode, EventGuest } from '@/lib/types';
 
-type Props = { eventId: string; meId: string; isHost: boolean; guests: EventGuest[]; splitEnabled: boolean };
+type Props = {
+  eventId: string;
+  meId: string;
+  isHost: boolean;
+  /** Who buys the shopping-list categories (the host unless they picked someone going). */
+  shopperId: string;
+  guests: EventGuest[];
+  splitEnabled: boolean;
+};
 
 /**
  * "Who brings what": the host only sets categories (Drinks, Food…);
  * each guest writes in their own words what they bring under each one.
- * With split bill on, a category can instead be a shared shopping list.
+ * With split bill on, a category can instead be a shared shopping list,
+ * which the shopper ticks off.
  */
-export function PotluckSection({ eventId, meId, isHost, guests, splitEnabled }: Props) {
+export function PotluckSection({ eventId, meId, isHost, shopperId, guests, splitEnabled }: Props) {
   const t = useT();
   const theme = useTheme();
   const potluck = usePotluck(eventId);
@@ -89,6 +99,7 @@ export function PotluckSection({ eventId, meId, isHost, guests, splitEnabled }: 
           category={c}
           meId={meId}
           isHost={isHost}
+          shopperId={shopperId}
           canBring={canBring}
           canWish={canWish}
           splitEnabled={splitEnabled}
@@ -106,6 +117,7 @@ function CategoryBlock({
   category,
   meId,
   isHost,
+  shopperId,
   canBring,
   canWish,
   splitEnabled,
@@ -115,6 +127,7 @@ function CategoryBlock({
   category: BringCategory;
   meId: string;
   isHost: boolean;
+  shopperId: string;
   canBring: boolean;
   canWish: boolean;
   splitEnabled: boolean;
@@ -128,6 +141,7 @@ function CategoryBlock({
   const delCategory = useDeleteCategory(eventId);
   const setMode = useSetCategoryMode(eventId);
   const setPurchased = useSetPurchased(eventId);
+  const setPersonal = useSetPersonal(eventId);
   const [text, setText] = useState('');
   // One request per line / tick / delete at a time; the same text can't go in twice within 800 ms.
   const once = useInFlight();
@@ -136,8 +150,11 @@ function CategoryBlock({
   // Turning split bill off for the party keeps each category's choice for later.
   const split = splitEnabled && category.mode === 'split_bill';
   const canAdd = split ? canWish : canBring;
+  const isShopper = shopperId === meId;
+  const canTick = isHost || isShopper;
+  const shopperName = isShopper ? t('card.you') : (profiles.get(shopperId)?.display_name.split(' ')[0] ?? t('notif.someone'));
   const bought = category.contributions.filter((c) => c.is_purchased).length;
-  const error = add.error ?? setPurchased.error ?? setMode.error;
+  const error = add.error ?? setPurchased.error ?? setMode.error ?? setPersonal.error;
 
   const submit = () => {
     const body = text.trim();
@@ -160,6 +177,9 @@ function CategoryBlock({
 
   const togglePurchased = (id: string, value: boolean) =>
     once(`tick:${id}`, (done) => setPurchased.mutate({ id, value }, { onSettled: done }));
+
+  const togglePersonal = (id: string, value: boolean) =>
+    once(`personal:${id}`, (done) => setPersonal.mutate({ id, value }, { onSettled: done }));
 
   const removeLine = (id: string) => once(`remove:${id}`, (done) => remove.mutate(id, { onSettled: done }));
 
@@ -215,9 +235,17 @@ function CategoryBlock({
         </View>
       ) : null}
       {split ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          {t(isHost ? 'bring.splitHintHost' : 'bring.splitHintGuest')}
-        </ThemedText>
+        <>
+          <Row gap={Spacing.one}>
+            <Icon name="bag-handle-outline" size={14} color="textSecondary" />
+            <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={{ flex: 1 }}>
+              {t('bring.shopper', { name: shopperName })}
+            </ThemedText>
+          </Row>
+          <ThemedText type="small" themeColor="textSecondary">
+            {t(isShopper ? 'bring.splitHintShopper' : isHost ? 'bring.splitHintHost' : 'bring.splitHintGuest')}
+          </ThemedText>
+        </>
       ) : null}
 
       {category.contributions.map((c) => {
@@ -230,11 +258,11 @@ function CategoryBlock({
           <Row key={c.id} style={{ alignItems: 'flex-start' }}>
             {split ? (
               <Pressable
-                disabled={!isHost || ticking}
+                disabled={!canTick || ticking}
                 onPress={() => togglePurchased(c.id, !c.is_purchased)}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: c.is_purchased, disabled: !isHost, busy: ticking }}
-                accessibilityLabel={isHost ? t(c.is_purchased ? 'bring.markNotBought' : 'bring.markBought') : c.body}
+                accessibilityState={{ checked: c.is_purchased, disabled: !canTick, busy: ticking }}
+                accessibilityLabel={canTick ? t(c.is_purchased ? 'bring.markNotBought' : 'bring.markBought') : c.body}
                 hitSlop={10}>
                 <Icon name={c.is_purchased ? 'checkbox' : 'square-outline'} size={24} color={c.is_purchased ? 'success' : 'textSecondary'} />
               </Pressable>
@@ -247,6 +275,22 @@ function CategoryBlock({
                 {c.body}
               </ThemedText>
             </ThemedText>
+            {split && mine ? (
+              <Pressable
+                onPress={() => togglePersonal(c.id, !c.is_personal)}
+                disabled={setPersonal.isPending && setPersonal.variables?.id === c.id}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: c.is_personal }}
+                accessibilityLabel={t('bring.personalOn')}
+                hitSlop={8}
+                style={{ alignSelf: 'center' }}>
+                <Badge label={t('bring.personal')} color={c.is_personal ? 'accent' : 'textSecondary'} />
+              </Pressable>
+            ) : split && c.is_personal ? (
+              <View style={{ alignSelf: 'center' }}>
+                <Badge label={t('bring.personal')} color="accent" />
+              </View>
+            ) : null}
             {mine || isHost ? (
               <IconButton
                 name="close"

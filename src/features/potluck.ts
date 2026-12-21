@@ -58,7 +58,7 @@ export function useSetCategoryMode(eventId: string) {
   });
 }
 
-/** Host only: tick a shopping-list line as bought. Flips at once, the server confirms. */
+/** Host or shopper: tick a shopping-list line as bought. Flips at once, the server confirms. */
 export function useSetPurchased(eventId: string) {
   const qc = useQueryClient();
   const key = ['potluck', eventId];
@@ -78,6 +78,16 @@ export function useSetPurchased(eventId: string) {
     },
     onError: (_e, _v, ctx) => qc.setQueryData(key, ctx?.before),
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
+}
+
+/** Owner only: "personal (don't split)" on their own shopping-list line. */
+export function useSetPersonal(eventId: string) {
+  const onSettled = useInvalidate(eventId);
+  return useMutation({
+    mutationFn: async (v: { id: string; value: boolean }) =>
+      unwrap(await supabase.from('potluck_contributions').update({ is_personal: v.value }).eq('id', v.id)),
+    onSettled,
   });
 }
 
@@ -115,4 +125,5 @@ export const BRING_PRESETS: { key: TKey; category: PotluckCategory }[] = [
   { key: 'bring.preset.snacks', category: 'snacks' },
   { key: 'bring.preset.supplies', category: 'supplies' },
   { key: 'bring.preset.music', category: 'other' },
+  { key: 'bring.preset.other', category: 'other' },
 ];

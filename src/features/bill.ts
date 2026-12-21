@@ -5,6 +5,8 @@ import { uploadReceipt, type Photo } from '@/lib/photos';
 import { supabase, unwrap } from '@/lib/supabase';
 import type { EventBill } from '@/lib/types';
 
+const BILL_COLUMNS = 'event_id, total_amount, currency, split_count, receipt_path, shopper_id, updated_at';
+
 /** The party's bill for its split-bill categories; null until the host fills something in. */
 export function useBill(eventId: string, enabled: boolean) {
   return useQuery({
@@ -14,21 +16,30 @@ export function useBill(eventId: string, enabled: boolean) {
       unwrap(
         await supabase
           .from('event_bills')
-          .select('event_id, total_amount, currency, split_count, receipt_path, updated_at')
+          .select(BILL_COLUMNS)
           .eq('event_id', eventId)
           .maybeSingle(),
       ) as EventBill | null,
   });
 }
 
-type BillPatch = Partial<Pick<EventBill, 'total_amount' | 'split_count' | 'receipt_path' | 'currency'>>;
+type BillPatch = Partial<Pick<EventBill, 'total_amount' | 'split_count' | 'receipt_path' | 'currency' | 'shopper_id'>>;
 
+/**
+ * Update first: the shopper may change the bill but not create it, and Postgres
+ * checks an upsert against the insert policy even when the row exists.
+ * Only the host ever gets to the insert.
+ */
 async function upsertBill(eventId: string, patch: BillPatch) {
+  const updated = unwrap(
+    await supabase.from('event_bills').update(patch).eq('event_id', eventId).select(BILL_COLUMNS).maybeSingle(),
+  ) as EventBill | null;
+  if (updated) return updated;
   return unwrap(
     await supabase
       .from('event_bills')
       .upsert({ event_id: eventId, ...patch }, { onConflict: 'event_id' })
-      .select('event_id, total_amount, currency, split_count, receipt_path, updated_at')
+      .select(BILL_COLUMNS)
       .single(),
   ) as EventBill;
 }
@@ -38,13 +49,13 @@ function useBillCache(eventId: string) {
   return (bill: EventBill) => qc.setQueryData(['bill', eventId], bill);
 }
 
-/** Host only: total and how many people share it. */
+/** Host or shopper: total and how many people share it. Host only: who's the shopper. */
 export function useSaveBill(eventId: string) {
   const onSuccess = useBillCache(eventId);
   return useMutation({ mutationFn: (patch: BillPatch) => upsertBill(eventId, patch), onSuccess });
 }
 
-/** Host only: uploads a new receipt photo, then drops the one it replaces. */
+/** Host or shopper: uploads a new receipt photo, then drops the one it replaces. */
 export function useUploadReceipt(eventId: string) {
   const onSuccess = useBillCache(eventId);
   return useMutation({
