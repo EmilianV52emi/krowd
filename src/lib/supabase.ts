@@ -54,3 +54,9 @@ export function unwrap<T>(res: { data: T; error: PostgrestLikeError | null }): T
   }
   return res.data;
 }
+
+/** The database doesn't have this column (migration not run yet, or PostgREST's cache is stale). */
+export function isMissingColumn(e: { code?: string; message?: string } | null | undefined, column: string) {
+  if (!e?.message?.includes(column)) return false;
+  return e.code === 'PGRST204' || e.code === '42703' || /could not find the .* column|column .* does not exist/i.test(e.message);
+}

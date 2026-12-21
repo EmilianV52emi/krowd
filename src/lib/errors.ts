@@ -18,6 +18,7 @@ const SERVER: [RegExp, TKey][] = [
   [/^This party is not open/, 'error.notOpen'],
   [/can't be shared/, 'error.cantShare'],
   [/^Only the host can do that|^Only the person going out|^Not allowed|row-level security|permission denied/i, 'error.notAllowed'],
+  [/could not find the .* column|column .* does not exist|PGRST204/i, 'error.schema'],
   [/^Sign in first|JWT expired|invalid JWT|refresh token|not authenticated|Auth session missing/i, 'error.session'],
 ];
 
@@ -49,15 +50,13 @@ export function errorMessage(e: unknown, fallback: TKey = 'common.somethingWrong
   if (left) return translate(lang, 'error.onlyLeft', { n: left[1] });
   for (const [pattern, key] of SERVER) {
     if (!pattern.test(message)) continue;
-    // RLS refusals say little on their own; keep the cause next to the friendly line.
-    return key === 'error.notAllowed' ? `${translate(lang, key)}
-${errorDetail(e)}` : translate(lang, key);
+    // RLS refusals and missing columns say little on their own; keep the cause next to the friendly line.
+    return key === 'error.notAllowed' || key === 'error.schema' ? `${translate(lang, key)}\n${errorDetail(e)}` : translate(lang, key);
   }
   if (RAW.test(message)) {
     // Never hide a database error behind a generic sentence: show what Supabase said.
     console.error('[error]', errorDetail(e), e);
-    return `${translate(lang, fallback)}
-${errorDetail(e)}`;
+    return `${translate(lang, fallback)}\n${errorDetail(e)}`;
   }
   return message;
 }

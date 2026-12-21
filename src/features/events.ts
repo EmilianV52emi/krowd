@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { useAuth } from '@/providers/auth-provider';
-import { supabase, unwrap } from '@/lib/supabase';
+import { isMissingColumn, supabase, unwrap } from '@/lib/supabase';
 import type { Coords } from '@/lib/location';
 import type { DiscoverEvent, EventGuest, PartyEvent, PublicEventPreview, RsvpStatus } from '@/lib/types';
 
@@ -108,10 +108,19 @@ export function useSaveEvent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, input }: { id?: string; input: EventInput }) => {
-      const q = id
-        ? supabase.from('events').update(input).eq('id', id).select('*').single()
-        : supabase.from('events').insert(input).select('*').single();
-      return unwrap(await q) as PartyEvent;
+      const run = (row: Partial<EventInput>) =>
+        id
+          ? supabase.from('events').update(row).eq('id', id).select('*').single()
+          : supabase.from('events').insert(row).select('*').single();
+      let res = await run(input);
+      // "Guests can suggest songs" is a nice-to-have: if its column isn't in the database yet
+      // (20261221000004_music_requests.sql not run), save the party without it instead of failing.
+      if (res.error && isMissingColumn(res.error, 'music_requests_enabled')) {
+        console.warn('[events] music_requests_enabled missing, saved without it. Run supabase/migrations/20261221000004_music_requests.sql', res.error);
+        const { music_requests_enabled: _skip, ...rest } = input;
+        res = await run(rest);
+      }
+      return unwrap(res) as PartyEvent;
     },
     onSuccess: (event) => {
       qc.setQueryData(['event', event.id], event);
