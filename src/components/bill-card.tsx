@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,6 +17,7 @@ import {
   useUploadReceipt,
 } from '@/features/bill';
 import { useDesignStyles } from '@/hooks/use-design-styles';
+import { useInFlight } from '@/hooks/use-in-flight';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
@@ -77,6 +78,8 @@ function HostBill({ eventId, bill, goingCount }: { eventId: string; bill: EventB
   const upload = useUploadReceipt(eventId);
   const removeReceipt = useRemoveReceipt(eventId);
   const [pickError, setPickError] = useState<string | null>(null);
+  // Picking + uploading, removing and saving: one at a time, whatever the tap speed.
+  const once = useInFlight();
 
   const currency = bill?.currency ?? DEFAULT_CURRENCY;
   const [totalText, setTotalText] = useState(bill?.total_amount != null ? String(Number(bill.total_amount)) : '');
@@ -87,11 +90,17 @@ function HostBill({ eventId, bill, goingCount }: { eventId: string; bill: EventB
   const people = custom ?? goingCount;
   const dirty = !invalid && (total !== (bill?.total_amount != null ? Number(bill.total_amount) : null) || custom !== (bill?.split_count ?? null));
 
+  const lastPick = useRef(0);
   const pick = async (source: 'camera' | 'library') => {
+    // A double tap would open the chooser twice. Only a short debounce here, not a lock:
+    // Safari doesn't always tell us when the chooser is cancelled, and a stuck lock would
+    // leave the button dead. The upload itself is locked below.
+    if (Date.now() - lastPick.current < 1000 || upload.isPending) return;
+    lastPick.current = Date.now();
     setPickError(null);
     try {
       const photo = await takeOrChoose(source);
-      if (photo) upload.mutate({ photo, previous: bill?.receipt_path ?? null });
+      if (photo) once('receipt', (done) => upload.mutate({ photo, previous: bill?.receipt_path ?? null }, { onSettled: done }));
     } catch (e) {
       setPickError(e instanceof CameraDeniedError ? t('photo.cameraDenied') : errorMessage(e));
     }
@@ -130,7 +139,8 @@ function HostBill({ eventId, bill, goingCount }: { eventId: string; bill: EventB
             variant="ghost"
             title={t('common.remove')}
             loading={removeReceipt.isPending}
-            onPress={() => removeReceipt.mutate(bill.receipt_path!)}
+            disabled={upload.isPending}
+            onPress={() => once('receipt', (done) => removeReceipt.mutate(bill.receipt_path!, { onSettled: done }))}
           />
         ) : null}
       </Row>
@@ -185,7 +195,7 @@ function HostBill({ eventId, bill, goingCount }: { eventId: string; bill: EventB
         title={t('common.save')}
         disabled={!dirty}
         loading={save.isPending}
-        onPress={() => save.mutate({ total_amount: total, split_count: custom, currency })}
+        onPress={() => once('save', (done) => save.mutate({ total_amount: total, split_count: custom, currency }, { onSettled: done }))}
       />
     </>
   );

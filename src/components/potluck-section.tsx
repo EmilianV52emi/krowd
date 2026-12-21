@@ -18,6 +18,7 @@ import {
   type BringCategory,
 } from '@/features/potluck';
 import { useDesignStyles } from '@/hooks/use-design-styles';
+import { useInFlight } from '@/hooks/use-in-flight';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
@@ -128,6 +129,9 @@ function CategoryBlock({
   const setMode = useSetCategoryMode(eventId);
   const setPurchased = useSetPurchased(eventId);
   const [text, setText] = useState('');
+  // One request per line / tick / delete at a time; the same text can't go in twice within 800 ms.
+  const once = useInFlight();
+  const onceText = useInFlight(800);
 
   // Turning split bill off for the party keeps each category's choice for later.
   const split = splitEnabled && category.mode === 'split_bill';
@@ -137,14 +141,36 @@ function CategoryBlock({
 
   const submit = () => {
     const body = text.trim();
-    if (!body) return;
-    add.mutate({ itemId: category.id, body }, { onSuccess: () => setText('') });
+    if (!body || add.isPending) return;
+    onceText(`add:${body.toLowerCase()}`, (done) =>
+      once('add', (doneAdd) =>
+        add.mutate(
+          { itemId: category.id, body },
+          {
+            onSuccess: () => setText(''),
+            onSettled: () => {
+              doneAdd();
+              done();
+            },
+          },
+        ),
+      ),
+    );
   };
+
+  const togglePurchased = (id: string, value: boolean) =>
+    once(`tick:${id}`, (done) => setPurchased.mutate({ id, value }, { onSettled: done }));
+
+  const removeLine = (id: string) => once(`remove:${id}`, (done) => remove.mutate(id, { onSettled: done }));
 
   const confirmDeleteCategory = () =>
     Alert.alert(t('bring.removeCategory', { name: category.name }), t('bring.removeCategoryBody'), [
       { text: t('common.cancel'), style: 'cancel' },
-      { text: t('common.remove'), style: 'destructive', onPress: () => delCategory.mutate(category.id) },
+      {
+        text: t('common.remove'),
+        style: 'destructive',
+        onPress: () => once('delete-category', (done) => delCategory.mutate(category.id, { onSettled: done })),
+      },
     ]);
 
   return (
@@ -165,6 +191,7 @@ function CategoryBlock({
             size={18}
             color="textSecondary"
             label={t('bring.removeCategory', { name: category.name })}
+            busy={delCategory.isPending}
             onPress={confirmDeleteCategory}
           />
         ) : null}
@@ -174,7 +201,9 @@ function CategoryBlock({
         <Segmented<BringMode>
           compact
           value={category.mode ?? 'bring'}
-          onChange={(mode) => mode !== (category.mode ?? 'bring') && setMode.mutate({ id: category.id, mode })}
+          onChange={(mode) =>
+            mode !== (category.mode ?? 'bring') && once('mode', (done) => setMode.mutate({ id: category.id, mode }, { onSettled: done }))
+          }
           options={[
             { value: 'bring', label: t('bring.modeBring') },
             { value: 'split_bill', label: t('bring.modeSplit') },
@@ -195,14 +224,16 @@ function CategoryBlock({
         const who = profiles.get(c.user_id);
         const mine = c.user_id === meId;
         const done = split && c.is_purchased;
+        const ticking = setPurchased.isPending && setPurchased.variables?.id === c.id;
+        const removing = remove.isPending && remove.variables === c.id;
         return (
           <Row key={c.id} style={{ alignItems: 'flex-start' }}>
             {split ? (
               <Pressable
-                disabled={!isHost}
-                onPress={() => setPurchased.mutate({ id: c.id, value: !c.is_purchased })}
+                disabled={!isHost || ticking}
+                onPress={() => togglePurchased(c.id, !c.is_purchased)}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: c.is_purchased, disabled: !isHost }}
+                accessibilityState={{ checked: c.is_purchased, disabled: !isHost, busy: ticking }}
                 accessibilityLabel={isHost ? t(c.is_purchased ? 'bring.markNotBought' : 'bring.markBought') : c.body}
                 hitSlop={10}>
                 <Icon name={c.is_purchased ? 'checkbox' : 'square-outline'} size={24} color={c.is_purchased ? 'success' : 'textSecondary'} />
@@ -217,7 +248,14 @@ function CategoryBlock({
               </ThemedText>
             </ThemedText>
             {mine || isHost ? (
-              <IconButton name="close" size={18} color="textSecondary" label={t('common.remove')} onPress={() => remove.mutate(c.id)} />
+              <IconButton
+                name="close"
+                size={18}
+                color="textSecondary"
+                label={t('common.remove')}
+                busy={removing}
+                onPress={() => removeLine(c.id)}
+              />
             ) : null}
           </Row>
         );
@@ -240,6 +278,8 @@ function CategoryBlock({
             size={34}
             color={text.trim() ? 'primary' : 'textSecondary'}
             label={t('bring.add')}
+            disabled={!text.trim()}
+            busy={add.isPending}
             onPress={submit}
           />
         </Row>
@@ -252,13 +292,20 @@ function CategoryBlock({
 function AddCategoryForm({ eventId, existing }: { eventId: string; existing: string[] }) {
   const t = useT();
   const add = useAddCategory(eventId);
+  const once = useInFlight(800);
   const [name, setName] = useState('');
   const presets = BRING_PRESETS.filter((p) => !existing.includes(t(p.key).toLowerCase()));
 
+  // A double tap on "Drinks" mustn't create two Drinks categories.
+  const create = (v: { name: string; category: BringCategory['category'] }, onSuccess?: () => void) =>
+    once(`category:${v.name.toLowerCase()}`, (done) =>
+      add.mutate({ ...v, sort: existing.length }, { onSuccess, onSettled: done }),
+    );
+
   const submit = () => {
     const n = name.trim();
-    if (!n) return;
-    add.mutate({ name: n, category: 'other', sort: existing.length }, { onSuccess: () => setName('') });
+    if (!n || add.isPending) return;
+    create({ name: n, category: 'other' }, () => setName(''));
   };
 
   return (
@@ -270,7 +317,7 @@ function AddCategoryForm({ eventId, existing }: { eventId: string; existing: str
               key={p.key}
               icon="add"
               label={t(p.key)}
-              onPress={() => add.mutate({ name: t(p.key), category: p.category, sort: existing.length })}
+              onPress={add.isPending ? undefined : () => create({ name: t(p.key), category: p.category })}
             />
           ))}
         </Row>
@@ -279,7 +326,15 @@ function AddCategoryForm({ eventId, existing }: { eventId: string; existing: str
         <View style={{ flex: 1 }}>
           <TextField placeholder={t('bring.newCategory')} value={name} onChangeText={setName} maxLength={60} onSubmitEditing={submit} />
         </View>
-        <IconButton name="add-circle" size={34} color={name.trim() ? 'primary' : 'textSecondary'} label={t('bring.addCategory')} onPress={submit} />
+        <IconButton
+          name="add-circle"
+          size={34}
+          color={name.trim() ? 'primary' : 'textSecondary'}
+          label={t('bring.addCategory')}
+          disabled={!name.trim()}
+          busy={add.isPending}
+          onPress={submit}
+        />
       </Row>
       {add.error ? <ErrorText message={add.error.message} /> : null}
     </View>

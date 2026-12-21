@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
 import { Children, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -115,6 +116,9 @@ export function ScreenHeader({ kicker, title, italic, right, brand }: HeaderProp
   );
 }
 
+/** Roughly the footer bar (button + padding) plus a buffer. */
+const FOOTER_CLEARANCE = 96;
+
 type ScreenProps = PropsWithChildren<{
   scroll?: boolean;
   refreshing?: boolean;
@@ -142,6 +146,9 @@ export function Screen({ children, scroll = true, refreshing, onRefresh, footer,
         header && { paddingTop: insets.top + (layout.wide ? Spacing.five + Spacing.two : Spacing.four) },
         // Without a footer the last control (a form's submit button) must clear the home indicator.
         !footer && { paddingBottom: Spacing.six + insets.bottom },
+        // With one, leave a footer's worth of room under the last card: if iOS (PWA, keyboard
+        // closing) briefly sizes the app taller than what's visible, nothing ends up behind the bar.
+        !!footer && { paddingBottom: FOOTER_CLEARANCE + insets.bottom },
         !scroll && { flex: 1 },
         style,
       ]}>
@@ -322,6 +329,8 @@ export function IconButton({
   label,
   outlined,
   size,
+  disabled,
+  busy,
 }: {
   name: IconName;
   onPress: () => void;
@@ -330,20 +339,32 @@ export function IconButton({
   /** Round 44px outlined button, as in screen headers. */
   outlined?: boolean;
   size?: number;
+  disabled?: boolean;
+  /** Shows a small spinner in place of the icon and ignores taps. */
+  busy?: boolean;
 }) {
   const styles = useDesignStyles(makeStyles);
   const theme = useTheme();
+  const px = size ?? (outlined ? 20 : 24);
   return (
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
+      disabled={disabled || busy}
       hitSlop={10}
       onPress={onPress}
       style={({ pressed }) => [
         { opacity: pressed ? 0.5 : 1, padding: 4 },
         outlined && { ...styles.roundButton, borderColor: theme.border },
       ]}>
-      <Icon name={name} size={size ?? (outlined ? 20 : 24)} color={color ?? 'text'} />
+      {busy ? (
+        <View style={{ width: px, height: px, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="small" color={theme.textSecondary} />
+        </View>
+      ) : (
+        <Icon name={name} size={px} color={color ?? 'text'} />
+      )}
     </Pressable>
   );
 }
@@ -354,6 +375,17 @@ export function FieldLabel({ children }: PropsWithChildren) {
       {children}
     </ThemedText>
   );
+}
+
+/**
+ * Web (iPhone PWA especially): the app is pinned to the visible area, so when the keyboard
+ * opens the scroll area shrinks but nothing scrolls the field back into view — a field low
+ * on the page ends up behind the footer. Centre it once the keyboard has settled.
+ */
+function keepInView(target: unknown) {
+  const el = target as { scrollIntoView?: (o: ScrollIntoViewOptions) => void } | null;
+  if (Platform.OS !== 'web' || !el?.scrollIntoView) return;
+  for (const delay of [120, 450]) setTimeout(() => el.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), delay);
 }
 
 export function TextField({ label, error, style, ...rest }: TextInputProps & { label?: string; error?: string | null }) {
@@ -378,6 +410,10 @@ export function TextField({ label, error, style, ...rest }: TextInputProps & { l
           style,
         ]}
         {...rest}
+        onFocus={(e) => {
+          keepInView(e.target);
+          rest.onFocus?.(e);
+        }}
         // Search, titles, messages… aren't contact details: without this iOS shows the
         // AutoFill bar (contacts / passwords) over the keyboard. Auth and profile fields
         // pass their own value (email, new-password, one-time-code, name).
