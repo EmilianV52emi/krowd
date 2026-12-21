@@ -17,6 +17,7 @@ const SERVER: [RegExp, TKey][] = [
   [/^Too many people at once/, 'error.tooManyPeople'],
   [/^This party is not open/, 'error.notOpen'],
   [/^This party was canceled/, 'error.canceled'],
+  [/^Cancel the party first/, 'error.cancelFirst'],
   [/can't be shared/, 'error.cantShare'],
   [/^Only the host can do that|^Only the person going out|^Not allowed|row-level security|permission denied/i, 'error.notAllowed'],
   [/could not find the .* column|column .* does not exist|PGRST204/i, 'error.schema'],

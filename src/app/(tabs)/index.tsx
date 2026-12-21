@@ -1,9 +1,13 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 
+import { DeletePartySheet } from '@/components/cancel-party-modal';
 import { EventCard, OutingCardView, OutingTicket } from '@/components/cards';
 import { NotificationsBell } from '@/components/notifications-drawer';
-import { Button, EmptyState, Grid, Loading, QueryError, Screen, Section } from '@/components/ui';
-import { useMyEvents } from '@/features/events';
+import { Button, EmptyState, ErrorText, Grid, Loading, QueryError, Screen, Section } from '@/components/ui';
+import { useLeaveEvent, useMyEvents } from '@/features/events';
+import { useInFlight } from '@/hooks/use-in-flight';
+import { errorMessage } from '@/lib/errors';
 import { useFeedOutings } from '@/features/outings';
 import { todayKicker } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -15,6 +19,13 @@ export default function HomeScreen() {
   const me = useMe();
   const events = useMyEvents();
   const outings = useFeedOutings();
+  const leave = useLeaveEvent();
+  const once = useInFlight();
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  /** The X on a cancelled ticket: the host deletes it for good, a guest just drops it from their list. */
+  const removeCanceled = (eventId: string, isHost: boolean) =>
+    isHost ? setDeleting(eventId) : once(eventId, (done) => leave.mutate(eventId, { onSettled: done }));
 
   if (events.isPending) return <Loading />;
   if (events.error) return <QueryError error={events.error} onRetry={events.refetch} />;
@@ -45,10 +56,15 @@ export default function HomeScreen() {
         <Section title={t('home.invitations', { n: invites.length })}>
           <Grid minItemWidth={380} maxColumns={3}>
             {invites.map(({ event, status }) => (
-              <EventCard key={event.id} event={event} status={status} isHost={false} />
+              <EventCard key={event.id} event={event} status={status} isHost={false} onRemove={() => removeCanceled(event.id, false)} />
             ))}
           </Grid>
         </Section>
+      ) : null}
+
+      {leave.error ? <ErrorText message={errorMessage(leave.error)} /> : null}
+      {deleting ? (
+        <DeletePartySheet eventId={deleting} visible onClose={() => setDeleting(null)} onDeleted={() => setDeleting(null)} />
       ) : null}
 
       <Section
@@ -58,7 +74,13 @@ export default function HomeScreen() {
           <Grid minItemWidth={380} maxColumns={3}>
             {plans.map((p) =>
               p.kind === 'event' ? (
-                <EventCard key={`e-${p.e.event.id}`} event={p.e.event} status={p.e.status} isHost={p.e.event.host_id === me.id} />
+                <EventCard
+                  key={`e-${p.e.event.id}`}
+                  event={p.e.event}
+                  status={p.e.status}
+                  isHost={p.e.event.host_id === me.id}
+                  onRemove={() => removeCanceled(p.e.event.id, p.e.event.host_id === me.id)}
+                />
               ) : (
                 <OutingTicket key={`o-${p.o.id}`} outing={p.o} isMine={p.o.author_id === me.id} />
               ),

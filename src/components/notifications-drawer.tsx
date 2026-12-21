@@ -83,6 +83,8 @@ function groupNotifications(all: AppNotification[]): Item[] {
 function hrefFor(n: AppNotification) {
   // A cancelled night out is gone; the notice is the whole story.
   if (n.kind === 'outing_cancelled') return null;
+  // A cancelled party may have been deleted since; then the notice is the whole story too.
+  if (n.kind === 'event_canceled' && !n.event_id) return null;
   if (n.event_id) return `/event/${n.event_id}` as const;
   if (n.outing_id) return `/outing/${n.outing_id}` as const;
   if (n.actor_id) return `/user/${n.actor_id}` as const;

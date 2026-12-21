@@ -2,12 +2,14 @@ import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Share, StyleSheet, View } from 'react-native';
+import { Platform, Share, StyleSheet, View } from 'react-native';
 
 import { RSVP_META, UserRow } from '@/components/cards';
 import { BillCard } from '@/components/bill-card';
 import { LocationPreview } from '@/components/event-map';
+import { CancelPartyModal, DeletePartySheet } from '@/components/cancel-party-modal';
 import { PotluckSection } from '@/components/potluck-section';
+import { ActionSheet, type SheetAction } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
 import { WasThereCard } from '@/components/memories';
 import { Avatar, AvatarStack, Badge, Button, Columns, EmptyState, ErrorText, Icon, IconButton, Loading, Row, Screen, Section } from '@/components/ui';
@@ -141,49 +143,68 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
   const byStatus = (s: RsvpStatus) => guests.data?.filter((g) => g.status === s) ?? [];
   const headcount = byStatus('going').length;
 
-  const share = () =>
-    Share.share({
-      message: t('event.shareMessage', {
-        title: e.title,
-        when: formatWhen(e.starts_at),
-        link: Linking.createURL(`/join/${e.invite_code}`),
-      }),
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [guestSheet, setGuestSheet] = useState<EventGuest | null>(null);
+  // Short confirmations and errors, shown on the page: Alert.alert does nothing on the web.
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+
+  const share = async () => {
+    const message = t('event.shareMessage', {
+      title: e.title,
+      when: formatWhen(e.starts_at),
+      link: Linking.createURL(`/join/${e.invite_code}`),
     });
+    if (Platform.OS !== 'web') return void Share.share({ message }).catch(() => {});
+    if (typeof navigator.share === 'function') return void navigator.share({ text: message }).catch(() => {});
+    await navigator.clipboard?.writeText(message).catch(() => {});
+    setNotice({ text: t('event.linkCopied') });
+  };
 
   const decline = () =>
-    rsvp.mutate({ status: 'declined' }, { onError: (err) => Alert.alert(t('common.error'), errorMessage(err)) });
+    rsvp.mutate({ status: 'declined' }, { onError: (err) => setNotice({ text: errorMessage(err), error: true }) });
 
   const guestMenu = (g: EventGuest) => {
     if (!isHost || g.user_id === me.id) return router.push(`/user/${g.user_id}`);
-    Alert.alert(g.profile.display_name, undefined, [
-      { text: t('common.viewProfile'), onPress: () => router.push(`/user/${g.user_id}`) },
-      { text: t('event.removeGuest'), style: 'destructive', onPress: () => removeGuest.mutate(g.user_id) },
-      { text: t('common.cancel'), style: 'cancel' },
-    ]);
+    setGuestSheet(g);
   };
 
-  const moreMenu = () =>
-    Alert.alert(e.title, undefined, [
-      { text: t('event.shareInvite'), onPress: share },
-      ...(!isHost
-        ? [
-            {
-              text: t('event.leave'),
-              style: 'destructive' as const,
-              onPress: () => removeGuest.mutate(me.id, { onSuccess: () => router.back() }),
-            },
-            {
-              text: t('common.report'),
-              onPress: () =>
-                report.mutate(
-                  { target_type: 'event', target_id: e.id, reason: t('event.reportReason') },
-                  { onSuccess: () => Alert.alert(t('common.thanks'), t('common.reportReceived')) },
-                ),
-            },
-          ]
-        : []),
-      { text: t('common.cancel'), style: 'cancel' as const },
-    ]);
+  const leaveParty = () =>
+    removeGuest.mutate(me.id, {
+      onSuccess: () => router.back(),
+      onError: (err) => setNotice({ text: errorMessage(err), error: true }),
+    });
+
+  const menuActions: SheetAction[] = isHost
+    ? [
+        ...(!canceled ? [{ label: t('menu.edit'), icon: 'create-outline' as const, onPress: () => router.push(`/event/${e.id}/edit`) }] : []),
+        ...(!canceled ? [{ label: t('event.shareInvite'), icon: 'share-outline' as const, onPress: share }] : []),
+        canceled
+          ? { label: t('menu.delete'), icon: 'trash-outline' as const, destructive: true, onPress: () => setDeleteOpen(true) }
+          : { label: t('cancel.confirm'), icon: 'close-circle-outline' as const, destructive: true, onPress: () => setCancelOpen(true) },
+      ]
+    : [
+        ...(!canceled ? [{ label: t('event.shareInvite'), icon: 'share-outline' as const, onPress: share }] : []),
+        {
+          label: t(canceled ? 'menu.removeFromList' : 'event.leave'),
+          icon: 'exit-outline' as const,
+          destructive: true,
+          onPress: leaveParty,
+        },
+        {
+          label: t('common.report'),
+          icon: 'flag-outline' as const,
+          onPress: () =>
+            report.mutate(
+              { target_type: 'event', target_id: e.id, reason: t('event.reportReason') },
+              {
+                onSuccess: () => setNotice({ text: t('common.reportReceived') }),
+                onError: (err) => setNotice({ text: errorMessage(err), error: true }),
+              },
+            ),
+        },
+      ];
 
   return (
     <Screen
@@ -204,7 +225,43 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
           <RsvpBar status={myRow.status} busy={rsvp.isPending} onRespond={() => router.push(`/event/${e.id}/rsvp`)} onDecline={decline} />
         ) : null
       }>
-      <Stack.Screen options={{ headerRight: () => <IconButton name="ellipsis-horizontal" label={t('common.more')} onPress={moreMenu} /> }} />
+      <Stack.Screen
+        options={{ headerRight: () => <IconButton name="ellipsis-horizontal" label={t('common.more')} onPress={() => setMenuOpen(true)} /> }}
+      />
+      <ActionSheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={e.title} actions={menuActions} />
+      <ActionSheet
+        visible={!!guestSheet}
+        onClose={() => setGuestSheet(null)}
+        title={guestSheet?.profile.display_name}
+        actions={
+          guestSheet
+            ? [
+                { label: t('common.viewProfile'), icon: 'person-outline', onPress: () => router.push(`/user/${guestSheet.user_id}`) },
+                {
+                  label: t('event.removeGuest'),
+                  icon: 'person-remove-outline',
+                  destructive: true,
+                  onPress: () => removeGuest.mutate(guestSheet.user_id, { onError: (err) => setNotice({ text: errorMessage(err), error: true }) }),
+                },
+              ]
+            : []
+        }
+      />
+      {isHost ? (
+        <>
+          <CancelPartyModal eventId={e.id} visible={cancelOpen} onClose={() => setCancelOpen(false)} onCanceled={() => setCancelOpen(false)} />
+          <DeletePartySheet
+            eventId={e.id}
+            visible={deleteOpen}
+            onClose={() => setDeleteOpen(false)}
+            onDeleted={() => {
+              setDeleteOpen(false);
+              router.dismissAll();
+              router.replace('/');
+            }}
+          />
+        </>
+      ) : null}
 
       <Columns
         sideWidth={420}
@@ -231,6 +288,16 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
                 {e.visibility === 'public' ? <Badge label={t('status.public')} color="primary" /> : null}
               </Row>
             </View>
+
+            {notice ? (
+              notice.error ? (
+                <ErrorText message={notice.text} />
+              ) : (
+                <ThemedText type="small" themeColor="success">
+                  {notice.text}
+                </ThemedText>
+              )
+            ) : null}
 
             {canceled ? (
               <View style={[styles.canceled, { borderColor: theme.danger, backgroundColor: theme.backgroundElement }]}>

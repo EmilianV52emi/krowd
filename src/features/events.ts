@@ -154,6 +154,30 @@ export function useSetEventFlag(eventId: string, flag: EventFlag) {
   });
 }
 
+/** Host only, after cancelling: deletes the party for good (cancellation notices stay with guests). */
+export function useDeleteEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (eventId: string) => unwrap(await supabase.rpc('delete_event', { p_event_id: eventId })),
+    onSuccess: (_d, eventId) => {
+      qc.removeQueries({ queryKey: ['event', eventId] });
+      qc.invalidateQueries({ queryKey: ['my-events'] });
+      qc.invalidateQueries({ queryKey: ['archived-events'] });
+    },
+  });
+}
+
+/** A guest takes a (cancelled) party off their own list: they leave it. */
+export function useLeaveEvent() {
+  const qc = useQueryClient();
+  const { userId } = useAuth();
+  return useMutation({
+    mutationFn: async (eventId: string) =>
+      unwrap(await supabase.from('event_guests').delete().eq('event_id', eventId).eq('user_id', userId!)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['my-events'] }),
+  });
+}
+
 /** Host only: cancels the party (it stays, marked cancelled) and tells every guest. Returns how many were told. */
 export function useCancelEvent(eventId: string) {
   const qc = useQueryClient();

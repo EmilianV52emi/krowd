@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Avatar, Badge, Row } from '@/components/ui';
+import { Avatar, Badge, Icon, Row } from '@/components/ui';
 import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme, useThemeFonts } from '@/hooks/use-theme';
@@ -29,6 +29,9 @@ export function Ticket({
   meta,
   badge,
   onPress,
+  canceled,
+  onRemove,
+  removeLabel,
 }: {
   startsAt: string;
   title: string;
@@ -38,6 +41,11 @@ export function Ticket({
   meta?: string;
   badge?: { label: string; color: ThemeColor };
   onPress?: () => void;
+  /** Dimmed, title struck through. */
+  canceled?: boolean;
+  /** Replaces the date stub with an X (cancelled parties). */
+  onRemove?: () => void;
+  removeLabel?: string;
 }) {
   const styles = useDesignStyles(makeStyles);
   const theme = useTheme();
@@ -51,17 +59,35 @@ export function Ticket({
       accessibilityRole={onPress ? 'button' : undefined}
       style={({ pressed }) => [
         styles.ticket,
-        { backgroundColor: theme.backgroundElement, borderColor: theme.border, opacity: pressed ? 0.75 : 1 },
+        { backgroundColor: theme.backgroundElement, borderColor: theme.border, opacity: (canceled ? 0.72 : 1) * (pressed ? 0.75 : 1) },
       ]}>
-      <View style={styles.stub}>
-        <ThemedText type="label" themeColor="textSecondary" style={{ fontSize: 10 }}>
-          {d.weekday}
-        </ThemedText>
-        <ThemedText style={{ fontFamily: fonts.display, fontSize: 34, lineHeight: 38 }}>{d.day}</ThemedText>
-        <ThemedText type="label" themeColor="primary" style={{ fontSize: 10 }}>
-          {d.month}
-        </ThemedText>
-      </View>
+      {onRemove ? (
+        // Cancelled: the date no longer matters; the stub becomes "take it off my list".
+        <Pressable
+          style={({ pressed }) => [styles.stub, { opacity: pressed ? 0.6 : 1 }]}
+          onPress={(e) => {
+            e.stopPropagation?.();
+            onRemove();
+          }}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={removeLabel}>
+          <Icon name="close-circle" size={30} color="danger" />
+          <ThemedText type="label" themeColor="danger" style={{ fontSize: 10 }}>
+            {removeLabel}
+          </ThemedText>
+        </Pressable>
+      ) : (
+        <View style={styles.stub}>
+          <ThemedText type="label" themeColor="textSecondary" style={{ fontSize: 10 }}>
+            {d.weekday}
+          </ThemedText>
+          <ThemedText style={{ fontFamily: fonts.display, fontSize: 34, lineHeight: 38 }}>{d.day}</ThemedText>
+          <ThemedText type="label" themeColor="primary" style={{ fontSize: 10 }}>
+            {d.month}
+          </ThemedText>
+        </View>
+      )}
       {/* Perforation: dashes drawn as views (RN can't dash a single border side reliably) */}
       <View style={styles.perforation} pointerEvents="none">
         {Array.from({ length: 12 }, (_, i) => (
@@ -72,7 +98,11 @@ export function Ticket({
       <View style={[styles.notch, notch, { bottom: -NOTCH / 2 - 1 }]} />
       <View style={styles.ticketBody}>
         <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <ThemedText type="heading" numberOfLines={2} style={{ flex: 1 }}>
+          <ThemedText
+            type="heading"
+            numberOfLines={2}
+            themeColor={canceled ? 'textSecondary' : 'text'}
+            style={[{ flex: 1 }, canceled && { textDecorationLine: 'line-through' }]}>
             {title}
           </ThemedText>
           {badge ? <Badge label={badge.label} color={badge.color} /> : null}
@@ -97,11 +127,14 @@ export function EventCard({
   status,
   isHost,
   hostName,
+  onRemove,
 }: {
   event: PartyEvent;
   status: RsvpStatus;
   isHost: boolean;
   hostName?: string;
+  /** Cancelled parties only: host deletes it for good, a guest takes it off their list. */
+  onRemove?: () => void;
 }) {
   const t = useT();
   const meta = RSVP_META[status];
@@ -118,6 +151,9 @@ export function EventCard({
       meta={[formatTime(event.starts_at), event.place_name ?? event.area].filter(Boolean).join(' · ')}
       badge={badge}
       onPress={() => router.push(`/event/${event.id}`)}
+      canceled={!!event.canceled_at}
+      onRemove={event.canceled_at ? onRemove : undefined}
+      removeLabel={t(isHost ? 'ticket.delete' : 'ticket.remove')}
     />
   );
 }
