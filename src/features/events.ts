@@ -101,6 +101,7 @@ export type EventInput = Pick<
   | 'place_photo_url'
   | 'venue_public'
   | 'split_bill_enabled'
+  | 'music_requests_enabled'
 >;
 
 export function useSaveEvent() {
@@ -119,14 +120,17 @@ export function useSaveEvent() {
   });
 }
 
-/** Host only: turn split bill on or off after the party exists. */
-export function useSetSplitBill(eventId: string) {
+/** The party's on/off settings the host can change from the party page. */
+export type EventFlag = 'split_bill_enabled' | 'music_requests_enabled';
+
+/** Host only: flip one of those settings. Flips at once, the server confirms. */
+export function useSetEventFlag(eventId: string, flag: EventFlag) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (enabled: boolean) =>
-      unwrap(await supabase.from('events').update({ split_bill_enabled: enabled }).eq('id', eventId).select('*').single()) as PartyEvent,
+      unwrap(await supabase.from('events').update({ [flag]: enabled }).eq('id', eventId).select('*').single()) as PartyEvent,
     onMutate: (enabled) =>
-      qc.setQueryData<PartyEvent | null>(['event', eventId], (e) => (e ? { ...e, split_bill_enabled: enabled } : e)),
+      qc.setQueryData<PartyEvent | null>(['event', eventId], (e) => (e ? { ...e, [flag]: enabled } : e)),
     onSuccess: (event) => qc.setQueryData(['event', eventId], event),
     onError: () => qc.invalidateQueries({ queryKey: ['event', eventId] }),
   });

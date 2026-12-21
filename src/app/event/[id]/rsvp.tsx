@@ -34,6 +34,7 @@ export default function RsvpScreen() {
       eventId={id}
       isHost={event.data?.host_id === me.id}
       guestsCanInvite={!!event.data?.guest_can_invite}
+      musicRequests={event.data?.music_requests_enabled !== false}
       myTracks={(tracks.data ?? []).filter((tr) => tr.user_id === me.id)}
     />
   );
@@ -43,11 +44,14 @@ function RsvpForm({
   eventId,
   isHost,
   guestsCanInvite,
+  musicRequests,
   myTracks,
 }: {
   eventId: string;
   isHost: boolean;
   guestsCanInvite: boolean;
+  /** Off: no songs section, and links already shared are left as they are. */
+  musicRequests: boolean;
   myTracks: EventTrack[];
 }) {
   const t = useT();
@@ -71,9 +75,11 @@ function RsvpForm({
     try {
       // There's no "maybe" any more: answering means you're coming (an old "maybe" becomes "going").
       await rsvp.mutateAsync({ status: 'going' });
-      await removeTracks(myTracks.filter((m) => !kept.includes(m)).map((m) => m.id));
-      await addTracks(eventId, added);
-      qc.invalidateQueries({ queryKey: ['tracks', eventId] });
+      if (musicRequests) {
+        await removeTracks(myTracks.filter((m) => !kept.includes(m)).map((m) => m.id));
+        await addTracks(eventId, added);
+        qc.invalidateQueries({ queryKey: ['tracks', eventId] });
+      }
       router.back();
     } catch (e) {
       setError(errorMessage(e));
@@ -90,27 +96,29 @@ function RsvpForm({
           <Button title={isHost ? t('common.save') : t('rsvp.coming')} loading={saving} onPress={submit} />
         </>
       }>
-      <Section title={t('tracks.yours')}>
-        <ThemedText type="small" themeColor="textSecondary" style={{ marginTop: -Spacing.two }}>
-          {t('tracks.help')}
-        </ThemedText>
-        {total < 10 ? <LinkComposer onAdd={addLink} /> : null}
-        {total ? (
-          <View style={{ gap: Spacing.two }}>
-            {kept.map((tr) => (
-              <TrackRow key={tr.id} track={tr} showWho={false} onRemove={() => setKept((k) => k.filter((x) => x !== tr))} />
-            ))}
-            {added.map((l) => (
-              <TrackRow
-                key={l.url}
-                track={{ ...l, title: null, thumbnail_url: null }}
-                showWho={false}
-                onRemove={() => setAdded((a) => a.filter((x) => x !== l))}
-              />
-            ))}
-          </View>
-        ) : null}
-      </Section>
+      {musicRequests ? (
+        <Section title={t('tracks.yours')}>
+          <ThemedText type="small" themeColor="textSecondary" style={{ marginTop: -Spacing.two }}>
+            {t('tracks.help')}
+          </ThemedText>
+          {total < 10 ? <LinkComposer onAdd={addLink} /> : null}
+          {total ? (
+            <View style={{ gap: Spacing.two }}>
+              {kept.map((tr) => (
+                <TrackRow key={tr.id} track={tr} showWho={false} onRemove={() => setKept((k) => k.filter((x) => x !== tr))} />
+              ))}
+              {added.map((l) => (
+                <TrackRow
+                  key={l.url}
+                  track={{ ...l, title: null, thumbnail_url: null }}
+                  showWho={false}
+                  onRemove={() => setAdded((a) => a.filter((x) => x !== l))}
+                />
+              ))}
+            </View>
+          ) : null}
+        </Section>
+      ) : null}
 
       {guestsCanInvite && !isHost ? (
         <ThemedText type="small" themeColor="textSecondary">

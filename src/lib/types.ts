@@ -53,6 +53,8 @@ export type PartyEvent = {
   guest_can_invite: boolean;
   /** Some "who brings what" categories can be a shared shopping list with a split receipt. */
   split_bill_enabled: boolean;
+  /** Guests can share Spotify / YouTube links; off for concerts or fixed DJ sets. */
+  music_requests_enabled: boolean;
   visibility: EventVisibility;
   capacity: number | null;
   /** Neighbourhood/city shown on Discover before someone joins. */

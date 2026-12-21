@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -379,6 +379,15 @@ for (let i = 0; i < 9; i++) await addTrack(U.B, `https://open.spotify.com/track/
 await expectError('at most 10 links each', () => addTrack(U.B, 'https://open.spotify.com/track/eleven'), 'up to 10');
 await as(U.A, 'delete from event_tracks where id = $1', [tr.id]);
 check('the host can remove a link', (await db.query('select 1 from event_tracks where id = $1', [tr.id])).rows.length === 0);
+check('song suggestions are on by default', (await as(U.A, 'select music_requests_enabled m from events where id = $1', [mix.id]))[0].m === true);
+check('a guest cannot turn song suggestions off', (await as(U.B, 'update events set music_requests_enabled = false where id = $1 returning 1', [mix.id])).length === 0);
+await as(U.A, 'update events set music_requests_enabled = false where id = $1', [mix.id]);
+await as(U.A, 'delete from event_tracks where event_id = $1 and user_id = $2 and url like $3', [mix.id, U.B, '%/t0']);
+await expectError('with song suggestions off, a going guest cannot share a link',
+  () => addTrack(U.B, 'https://open.spotify.com/track/off'), 'row-level security');
+check('links shared before stay visible', (await as(U.B, 'select 1 from event_tracks where event_id = $1', [mix.id])).length > 0);
+await as(U.A, 'update events set music_requests_enabled = true where id = $1', [mix.id]);
+check('turned back on, sharing works again', (await addTrack(U.B, 'https://open.spotify.com/track/on')).length === 1);
 
 // --- moving / cancelling a night out -----------------------------------------------------
 const mkOuting = async (hours) =>

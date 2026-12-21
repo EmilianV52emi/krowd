@@ -243,6 +243,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
               meId={me.id}
               isHost={isHost}
               partyTitle={e.title}
+              requestsEnabled={e.music_requests_enabled !== false}
               canShare={myRow?.status === 'going' || myRow?.status === 'maybe'}
             />
           </>

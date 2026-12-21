@@ -2,14 +2,16 @@ import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Linking, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText, IconButton, Row, Section, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
+import { useSetEventFlag } from '@/features/events';
 import { useRemoveTrack, useTracks } from '@/features/tracks';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme } from '@/hooks/use-theme';
+import { errorMessage } from '@/lib/errors';
 import { useT, type TKey } from '@/lib/i18n';
 import { parseMusicLink, type MusicLink } from '@/lib/music-links';
 import type { EventTrack } from '@/lib/types';
@@ -237,19 +239,24 @@ export function TracksSection({
   meId,
   isHost,
   partyTitle,
+  requestsEnabled,
 }: {
   eventId: string;
   canShare: boolean;
   meId: string;
   isHost: boolean;
   partyTitle: string;
+  /** The host's "Guests can suggest songs" switch. */
+  requestsEnabled: boolean;
 }) {
   const styles = useDesignStyles(makeStyles);
   const t = useT();
   const theme = useTheme();
   const tracks = useTracks(eventId);
   const remove = useRemoveTrack(eventId);
+  const setRequests = useSetEventFlag(eventId, 'music_requests_enabled');
   const list = tracks.data ?? [];
+  const share = canShare && requestsEnabled;
 
   const confirmRemove = (track: EventTrack) => {
     const go = () => remove.mutate(track.id);
@@ -263,16 +270,41 @@ export function TracksSection({
     ]);
   };
 
+  // Off and nothing shared before: guests get no empty music section at all.
+  if (!requestsEnabled && !isHost && !list.length && !tracks.isPending) return null;
+
   return (
     <Section
       title={list.length ? t('tracks.titleCount', { n: list.length }) : t('tracks.title')}
       action={
-        canShare ? (
+        share ? (
           <Button small variant="ghost" icon="add" title={t('tracks.share')} onPress={() => router.push(`/event/${eventId}/rsvp`)} />
         ) : null
       }>
+      {isHost ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <ThemedText type="bold">{t('eventForm.musicRequests')}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {t('eventForm.musicRequestsHelp')}
+            </ThemedText>
+          </View>
+          <Switch
+            value={requestsEnabled}
+            disabled={setRequests.isPending}
+            onValueChange={(v) => setRequests.mutate(v)}
+            trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
+            thumbColor={theme.text}
+          />
+        </Row>
+      ) : !requestsEnabled ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('tracks.off')}
+        </ThemedText>
+      ) : null}
+      {setRequests.error ? <ErrorText message={errorMessage(setRequests.error)} /> : null}
       {tracks.error ? (
-        <ErrorText message={tracks.error.message} />
+        <ErrorText message={errorMessage(tracks.error)} />
       ) : list.length ? (
         <View style={{ gap: Spacing.two }}>
           {isHost ? <HostPlaylistTools tracks={list} partyTitle={partyTitle} /> : null}
@@ -291,7 +323,7 @@ export function TracksSection({
             <FontAwesome name="youtube-play" size={18} color={PLATFORM.youtube.color} />
           </Row>
           <ThemedText type="small" themeColor="textSecondary">
-            {canShare ? t('tracks.emptyCanShare') : t('tracks.empty')}
+            {!requestsEnabled ? t('tracks.off') : share ? t('tracks.emptyCanShare') : t('tracks.empty')}
           </ThemedText>
         </View>
       )}
