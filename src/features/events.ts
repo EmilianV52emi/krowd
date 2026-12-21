@@ -129,10 +129,19 @@ export function useSetEventFlag(eventId: string, flag: EventFlag) {
   return useMutation({
     mutationFn: async (enabled: boolean) =>
       unwrap(await supabase.from('events').update({ [flag]: enabled }).eq('id', eventId).select('*').single()) as PartyEvent,
-    onMutate: (enabled) =>
-      qc.setQueryData<PartyEvent | null>(['event', eventId], (e) => (e ? { ...e, [flag]: enabled } : e)),
+    onMutate: async (enabled) => {
+      const key = ['event', eventId];
+      // Don't let a refetch in flight overwrite the flip, and remember what it was.
+      await qc.cancelQueries({ queryKey: key });
+      const before = qc.getQueryData<PartyEvent | null>(key);
+      qc.setQueryData<PartyEvent | null>(key, (e) => (e ? { ...e, [flag]: enabled } : e));
+      return { before };
+    },
     onSuccess: (event) => qc.setQueryData(['event', eventId], event),
-    onError: () => qc.invalidateQueries({ queryKey: ['event', eventId] }),
+    // Network / permission / schema error: the switch goes straight back; the caller shows the error.
+    onError: (_e, _enabled, ctx) => {
+      if (ctx?.before !== undefined) qc.setQueryData(['event', eventId], ctx.before);
+    },
   });
 }
 
