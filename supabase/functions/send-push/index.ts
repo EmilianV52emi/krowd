@@ -90,6 +90,10 @@ function render(n: NotificationRow, who: string, eventTitle?: string, venue?: st
       return n.event_id
         ? { title: "You're invited 🎉", body: `${who} invited you to ${String(n.data.title ?? eventTitle ?? 'a party')}` }
         : { title: 'Going out?', body: `${who} wants you to come to ${String(n.data.title ?? 'a night out')}` };
+    case 'event_canceled': {
+      const title = String(n.data.title ?? eventTitle ?? 'Your party');
+      return { title: 'Party canceled', body: n.data.reason ? `${who} canceled ${title}: ${String(n.data.reason)}` : `${who} canceled ${title}` };
+    }
     case 'event_reminder':
       return { title: 'Starting soon', body: `${eventTitle ?? 'Your party'} starts in under 2 hours` };
     default:

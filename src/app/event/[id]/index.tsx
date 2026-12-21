@@ -10,7 +10,7 @@ import { LocationPreview } from '@/components/event-map';
 import { PotluckSection } from '@/components/potluck-section';
 import { ThemedText } from '@/components/themed-text';
 import { WasThereCard } from '@/components/memories';
-import { Avatar, AvatarStack, Badge, Button, Columns, EmptyState, ErrorText, IconButton, Loading, Row, Screen, Section } from '@/components/ui';
+import { Avatar, AvatarStack, Badge, Button, Columns, EmptyState, ErrorText, Icon, IconButton, Loading, Row, Screen, Section } from '@/components/ui';
 import { TracksSection } from '@/components/tracks';
 import { BANNER_FALLBACK } from '@/constants/images';
 import { Radius, Spacing } from '@/constants/theme';
@@ -133,6 +133,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
   useEventRealtime(e.id);
 
   const isHost = e.host_id === me.id;
+  const canceled = !!e.canceled_at;
   const myRow = guests.data?.find((g) => g.user_id === me.id);
   const host = guests.data?.find((g) => g.user_id === e.host_id)?.profile;
   const canInvite = isHost || (e.guest_can_invite && !!myRow) || e.visibility === 'public';
@@ -193,7 +194,8 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
         guests.refetch();
       }}
       footer={
-        isHost ? (
+        // A cancelled party has nothing left to answer, invite to or edit.
+        canceled ? null : isHost ? (
           <Row>
             <Button title={t('event.invite')} icon="person-add-outline" style={{ flex: 1 }} onPress={() => router.push(`/event/${e.id}/invite`)} />
             <Button title={t('event.edit')} variant="secondary" onPress={() => router.push(`/event/${e.id}/edit`)} />
@@ -230,7 +232,19 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
               </Row>
             </View>
 
-            {myRow?.status === 'going' && new Date(e.starts_at) <= new Date() ? <WasThereCard eventId={e.id} /> : null}
+            {canceled ? (
+              <View style={[styles.canceled, { borderColor: theme.danger, backgroundColor: theme.backgroundElement }]}>
+                <Row>
+                  <Icon name="close-circle" color="danger" />
+                  <ThemedText type="bold" themeColor="danger" style={{ flex: 1 }}>
+                    {t('cancel.banner')}
+                  </ThemedText>
+                </Row>
+                {e.cancel_reason ? <ThemedText>{t('cancel.reason', { reason: e.cancel_reason })}</ThemedText> : null}
+              </View>
+            ) : null}
+
+            {!canceled && myRow?.status === 'going' && new Date(e.starts_at) <= new Date() ? <WasThereCard eventId={e.id} /> : null}
 
             {e.description ? <ThemedText>{e.description}</ThemedText> : null}
 
@@ -364,6 +378,7 @@ function RsvpBar({ status, busy, onRespond, onDecline }: { status: RsvpStatus; b
 const makeStyles = () =>
   StyleSheet.create({
     place: { borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden' },
+    canceled: { borderWidth: 1, borderRadius: Radius.lg, padding: Spacing.three, gap: Spacing.one },
     banner: { aspectRatio: 16 / 10, borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden', marginBottom: -Spacing.two },
     placeInfo: { padding: Spacing.three, gap: 2 },
     // Cream on a midnight pill, like the feed pills: readable on any photo.

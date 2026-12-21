@@ -154,11 +154,16 @@ export function useSetEventFlag(eventId: string, flag: EventFlag) {
   });
 }
 
-export function useDeleteEvent() {
+/** Host only: cancels the party (it stays, marked cancelled) and tells every guest. Returns how many were told. */
+export function useCancelEvent(eventId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => unwrap(await supabase.from('events').delete().eq('id', id)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['my-events'] }),
+    mutationFn: async (reason: string) =>
+      unwrap(await supabase.rpc('cancel_event', { p_event_id: eventId, p_reason: reason.trim() || null })) as number,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['event', eventId] });
+      qc.invalidateQueries({ queryKey: ['my-events'] });
+    },
   });
 }
 

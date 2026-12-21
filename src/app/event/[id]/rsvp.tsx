@@ -28,6 +28,9 @@ export default function RsvpScreen() {
   if (event.isPending || guests.isPending || tracks.isPending) return <Loading />;
   const mine = guests.data?.find((g) => g.user_id === me.id);
   if (!mine) return <EmptyState icon="lock-closed-outline" title={t('rsvp.notGuest')} />;
+  if (event.data?.canceled_at) {
+    return <EmptyState icon="close-circle-outline" title={t('cancel.banner')} body={event.data.cancel_reason ?? undefined} />;
+  }
 
   return (
     <RsvpForm

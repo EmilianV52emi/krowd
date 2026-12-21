@@ -22,6 +22,12 @@ function useDescribe() {
       case 'rsvp':
         if (n.data.public) return t('notif.rsvp_public', { who, event });
         return t(n.data.status === 'declined' ? 'notif.rsvp_declined' : n.data.status === 'maybe' ? 'notif.rsvp_maybe' : 'notif.rsvp_going', { who, event });
+      case 'event_canceled': {
+        // The title travels in the notice, in case the party is renamed or gone later.
+        const title = (n.data.title as string | null) ?? event;
+        const reason = n.data.reason as string | null;
+        return reason ? t('notif.event_canceled_reason', { who, event: title, reason }) : t('notif.event_canceled', { who, event: title });
+      }
       case 'outing_cancelled':
         return t('notif.outing_cancelled', { who, venue: (n.data.venue as string | null) ?? t('notif.aSpot') });
       case 'outing_changed':

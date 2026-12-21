@@ -105,9 +105,11 @@ export function EventCard({
 }) {
   const t = useT();
   const meta = RSVP_META[status];
-  const badge = isHost
-    ? { label: t('status.hosting'), color: 'accent' as const }
-    : { label: t(meta.label), color: meta.color };
+  const badge = event.canceled_at
+    ? { label: t('status.canceled'), color: 'danger' as const }
+    : isHost
+      ? { label: t('status.hosting'), color: 'accent' as const }
+      : { label: t(meta.label), color: meta.color };
   return (
     <Ticket
       startsAt={event.starts_at}

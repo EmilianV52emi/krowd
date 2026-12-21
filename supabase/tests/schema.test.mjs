@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -559,6 +559,27 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
   check('a guest can open the receipt', (await as(U.B, `select 1 from storage.objects where bucket_id = 'receipts' and name = $1`, [`${sp.id}/r.jpg`])).length === 1);
   check('a stranger cannot', (await as(U.D, `select 1 from storage.objects where bucket_id = 'receipts' and name = $1`, [`${sp.id}/r.jpg`])).length === 0);
   check('a junk object name does not break the policy', (await as(U.B, `select 1 from storage.objects where bucket_id = 'receipts' and name = 'not-a-uuid/x'`)).length === 0);
+}
+
+// --- cancelling a party --------------------------------------------------------------------
+{
+  const [cx] = await as(U.A, `insert into events (title, starts_at, visibility, lat, lng, place_name, area)
+    values ('Cancel me', now() + interval '1 day', 'public', 44.44, 26.10, 'Spot', 'Centru') returning id`);
+  await as(U.A, `insert into event_guests (event_id, user_id, invited_by) values ($1, $2, $3)`, [cx.id, U.B, U.A]);
+  await expectError('a guest cannot cancel the party', () => as(U.B, 'select cancel_event($1)', [cx.id]), 'Only the host');
+  await expectError('a stranger cannot either', () => as(U.D, 'select cancel_event($1)', [cx.id]), 'Only the host');
+  const [{ n }] = await as(U.A, `select cancel_event($1, '  venue flooded  ') n`, [cx.id]);
+  check('the host cancels; every guest (not the host) is told', n === 1);
+  const [row] = await as(U.B, 'select canceled_at, cancel_reason, visibility from events where id = $1', [cx.id]);
+  check('the party stays, marked cancelled, with the trimmed reason', !!row?.canceled_at && row.cancel_reason === 'venue flooded');
+  check('it leaves Discover', row.visibility === 'private');
+  const [note] = await as(U.B, `select data from notifications where kind = 'event_canceled' and event_id = $1`, [cx.id]);
+  check('the guest gets a notice with title and reason', note?.data.title === 'Cancel me' && note.data.reason === 'venue flooded');
+  check('cancelling twice tells nobody again', (await as(U.A, 'select cancel_event($1) n', [cx.id]))[0].n === 0);
+  await expectError('nobody can answer a cancelled party', () => as(U.B, `select rsvp($1, 'going')`, [cx.id]), 'canceled');
+  const [cy] = await as(U.A, `insert into events (title, starts_at) values ('No reason', now() + interval '1 day') returning id`);
+  await as(U.A, `select cancel_event($1, '   ')`, [cy.id]);
+  check('a blank reason is stored as none', (await as(U.A, 'select cancel_reason from events where id = $1', [cy.id]))[0].cancel_reason === null);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL CHECKS PASSED');
