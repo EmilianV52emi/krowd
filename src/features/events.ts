@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { useAuth } from '@/providers/auth-provider';
@@ -104,6 +104,42 @@ export type EventInput = Pick<
   | 'music_requests_enabled'
 >;
 
+// -----------------------------------------------------------------------------
+// One party shows up in three caches: its page (['event', id]), Home
+// (['my-events']) and the Archive (['archived-events']). Mutations patch all
+// three at once, roll back on error and refetch them when done.
+// -----------------------------------------------------------------------------
+const LIST_KEYS: QueryKey[] = [['my-events'], ['archived-events']];
+type Snapshot = [QueryKey, unknown][];
+
+async function snapshotEvent(qc: QueryClient, eventId: string): Promise<Snapshot> {
+  const keys: QueryKey[] = [['event', eventId], ...LIST_KEYS];
+  // A refetch in flight would land after the patch and undo it.
+  await Promise.all(keys.map((queryKey) => qc.cancelQueries({ queryKey })));
+  return keys.map((k) => [k, qc.getQueryData(k)]);
+}
+
+function restore(qc: QueryClient, snap: Snapshot | undefined) {
+  snap?.forEach(([k, data]) => qc.setQueryData(k, data));
+}
+
+function patchEvent(qc: QueryClient, eventId: string, patch: Partial<PartyEvent>) {
+  qc.setQueryData<PartyEvent | null>(['event', eventId], (e) => (e ? { ...e, ...patch } : e));
+  for (const k of LIST_KEYS) {
+    qc.setQueryData<MyEvent[]>(k, (list) => list?.map((x) => (x.event.id === eventId ? { ...x, event: { ...x.event, ...patch } } : x)));
+  }
+}
+
+function dropEvent(qc: QueryClient, eventId: string) {
+  for (const k of LIST_KEYS) qc.setQueryData<MyEvent[]>(k, (list) => list?.filter((x) => x.event.id !== eventId));
+}
+
+function refreshEvent(qc: QueryClient, eventId: string) {
+  qc.invalidateQueries({ queryKey: ['event', eventId] });
+  for (const queryKey of LIST_KEYS) qc.invalidateQueries({ queryKey });
+  qc.invalidateQueries({ queryKey: ['discover-events'] });
+}
+
 export function useSaveEvent() {
   const qc = useQueryClient();
   return useMutation({
@@ -122,9 +158,25 @@ export function useSaveEvent() {
       }
       return unwrap(res) as PartyEvent;
     },
-    onSuccess: (event) => {
+    // The id comes from the server, so a new party lands in the caches as soon as it exists:
+    // Home shows it straight away, before the refetch.
+    onSuccess: (event, { id }) => {
       qc.setQueryData(['event', event.id], event);
-      qc.invalidateQueries({ queryKey: ['my-events'] });
+      if (id) patchEvent(qc, event.id, event);
+      else {
+        qc.setQueryData<MyEvent[]>(['my-events'], (list) =>
+          list
+            ? [...list.filter((x) => x.event.id !== event.id), { status: 'going' as const, event }].sort((a, b) =>
+                a.event.starts_at.localeCompare(b.event.starts_at),
+              )
+            : list,
+        );
+      }
+    },
+    onSettled: (event) => {
+      for (const queryKey of LIST_KEYS) qc.invalidateQueries({ queryKey });
+      qc.invalidateQueries({ queryKey: ['discover-events'] });
+      if (event) qc.invalidateQueries({ queryKey: ['guests', event.id] });
     },
   });
 }
@@ -139,18 +191,14 @@ export function useSetEventFlag(eventId: string, flag: EventFlag) {
     mutationFn: async (enabled: boolean) =>
       unwrap(await supabase.from('events').update({ [flag]: enabled }).eq('id', eventId).select('*').single()) as PartyEvent,
     onMutate: async (enabled) => {
-      const key = ['event', eventId];
-      // Don't let a refetch in flight overwrite the flip, and remember what it was.
-      await qc.cancelQueries({ queryKey: key });
-      const before = qc.getQueryData<PartyEvent | null>(key);
-      qc.setQueryData<PartyEvent | null>(key, (e) => (e ? { ...e, [flag]: enabled } : e));
-      return { before };
+      const snap = await snapshotEvent(qc, eventId);
+      patchEvent(qc, eventId, { [flag]: enabled });
+      return { snap };
     },
-    onSuccess: (event) => qc.setQueryData(['event', eventId], event),
+    onSuccess: (event) => patchEvent(qc, eventId, event),
     // Network / permission / schema error: the switch goes straight back; the caller shows the error.
-    onError: (_e, _enabled, ctx) => {
-      if (ctx?.before !== undefined) qc.setQueryData(['event', eventId], ctx.before);
-    },
+    onError: (_e, _enabled, ctx) => restore(qc, ctx?.snap),
+    onSettled: () => refreshEvent(qc, eventId),
   });
 }
 
@@ -159,10 +207,15 @@ export function useDeleteEvent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (eventId: string) => unwrap(await supabase.rpc('delete_event', { p_event_id: eventId })),
-    onSuccess: (_d, eventId) => {
-      qc.removeQueries({ queryKey: ['event', eventId] });
-      qc.invalidateQueries({ queryKey: ['my-events'] });
-      qc.invalidateQueries({ queryKey: ['archived-events'] });
+    onMutate: async (eventId) => {
+      const snap = await snapshotEvent(qc, eventId);
+      dropEvent(qc, eventId);
+      return { snap };
+    },
+    onError: (_e, _eventId, ctx) => restore(qc, ctx?.snap),
+    onSuccess: (_d, eventId) => qc.removeQueries({ queryKey: ['event', eventId] }),
+    onSettled: () => {
+      for (const queryKey of LIST_KEYS) qc.invalidateQueries({ queryKey });
     },
   });
 }
@@ -174,7 +227,15 @@ export function useLeaveEvent() {
   return useMutation({
     mutationFn: async (eventId: string) =>
       unwrap(await supabase.from('event_guests').delete().eq('event_id', eventId).eq('user_id', userId!)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['my-events'] }),
+    onMutate: async (eventId) => {
+      const snap = await snapshotEvent(qc, eventId);
+      dropEvent(qc, eventId);
+      return { snap };
+    },
+    onError: (_e, _eventId, ctx) => restore(qc, ctx?.snap),
+    onSettled: () => {
+      for (const queryKey of LIST_KEYS) qc.invalidateQueries({ queryKey });
+    },
   });
 }
 
@@ -184,10 +245,13 @@ export function useCancelEvent(eventId: string) {
   return useMutation({
     mutationFn: async (reason: string) =>
       unwrap(await supabase.rpc('cancel_event', { p_event_id: eventId, p_reason: reason.trim() || null })) as number,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['event', eventId] });
-      qc.invalidateQueries({ queryKey: ['my-events'] });
+    onMutate: async (reason) => {
+      const snap = await snapshotEvent(qc, eventId);
+      patchEvent(qc, eventId, { canceled_at: new Date().toISOString(), cancel_reason: reason.trim() || null });
+      return { snap };
     },
+    onError: (_e, _reason, ctx) => restore(qc, ctx?.snap),
+    onSettled: () => refreshEvent(qc, eventId),
   });
 }
 
@@ -311,7 +375,7 @@ export function useJoinByCode() {
   });
 }
 
-/** Live updates for everything on an event screen (guests, potluck, bill). */
+/** Live updates for everything on an event screen (the party itself, guests, potluck, bill). */
 export function useEventRealtime(eventId: string | undefined) {
   const qc = useQueryClient();
   useEffect(() => {
@@ -319,6 +383,11 @@ export function useEventRealtime(eventId: string | undefined) {
     const filter = `event_id=eq.${eventId}`;
     const channel = supabase
       .channel(`event:${eventId}`)
+      // The host edits, cancels or flips a setting.
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'events', filter: `id=eq.${eventId}` }, () => {
+        qc.invalidateQueries({ queryKey: ['event', eventId] });
+        for (const queryKey of LIST_KEYS) qc.invalidateQueries({ queryKey });
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_guests', filter }, () => {
         qc.invalidateQueries({ queryKey: ['guests', eventId] });
         qc.invalidateQueries({ queryKey: ['event', eventId] });
@@ -340,3 +409,29 @@ export function useEventRealtime(eventId: string | undefined) {
   }, [eventId, qc]);
 }
 
+/**
+ * Home: I'm invited to / removed from a party, or one of my parties changes
+ * (time, place, cancelled). Realtime only sends rows I'm allowed to read.
+ */
+export function useMyEventsRealtime(userId: string | undefined) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!userId) return;
+    const refresh = () => {
+      for (const queryKey of LIST_KEYS) qc.invalidateQueries({ queryKey });
+    };
+    const isMine = (id: unknown) =>
+      LIST_KEYS.some((k) => qc.getQueryData<MyEvent[]>(k)?.some((x) => x.event.id === id));
+    const channel = supabase
+      .channel(`my-events:${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'event_guests', filter: `user_id=eq.${userId}` }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, (p) => {
+        const id = (p.new as { id?: string } | null)?.id ?? (p.old as { id?: string } | null)?.id;
+        if (isMine(id)) refresh();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [userId, qc]);
+}

@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql', '20261224000001_realtime_events.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -513,6 +513,13 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
   check('split bill functions exist', fns.length === 4);
   const pols = (await db.query(`select policyname from pg_policies where policyname like 'receipts_%' or policyname like 'bills_%'`)).rows;
   check('receipts + bills policies exist', pols.length === 8, `(${pols.length})`);
+}
+
+// --- realtime: the event screen and Home listen to these; missing one means stale screens.
+{
+  const pub = (await db.query(`select tablename from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public'
+    and tablename in ('events', 'event_guests', 'potluck_items', 'potluck_contributions', 'event_bills')`)).rows;
+  check('realtime publishes events, guests, potluck and bills', pub.length === 5, pub.map((r) => r.tablename).join(', '));
 }
 
 // --- split bill: shopping list, host ticks, bill, receipts ---------------------------

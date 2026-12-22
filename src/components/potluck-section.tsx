@@ -10,6 +10,7 @@ import {
   BRING_PRESETS,
   CATEGORY_ICON,
   effectiveShopper,
+  isOptimistic,
   useAddCategory,
   useAddContribution,
   useDeleteCategory,
@@ -169,22 +170,26 @@ function CategoryBlock({
   const submit = () => {
     const body = text.trim();
     if (!body || add.isPending) return;
+    const isPersonal = split && personal;
     onceText(`add:${body.toLowerCase()}`, (done) =>
-      once('add', (doneAdd) =>
+      once('add', (doneAdd) => {
+        // The line shows in the list at once, so the box empties at once; it comes back if the save fails.
+        setText('');
+        setPersonalDraft(false);
         add.mutate(
-          { itemId: category.id, body, isPersonal: split && personal },
+          { itemId: category.id, body, isPersonal },
           {
-            onSuccess: () => {
-              setText('');
-              setPersonalDraft(false);
+            onError: () => {
+              setText((now) => now || body);
+              setPersonalDraft(isPersonal);
             },
             onSettled: () => {
               doneAdd();
               done();
             },
           },
-        ),
-      ),
+        );
+      }),
     );
   };
 
@@ -290,11 +295,13 @@ function CategoryBlock({
         const done = split && c.is_purchased;
         const ticking = setPurchased.isPending && setPurchased.variables?.id === c.id;
         const removing = remove.isPending && remove.variables === c.id;
+        // Not on the server yet: no id to tick, flag or delete.
+        const pending = isOptimistic(c.id);
         return (
-          <Row key={c.id} style={{ alignItems: 'flex-start' }}>
+          <Row key={c.id} style={{ alignItems: 'flex-start', opacity: pending ? 0.6 : 1 }}>
             {split ? (
               <Pressable
-                disabled={!canTick || ticking}
+                disabled={!canTick || ticking || pending}
                 onPress={() => togglePurchased(c.id, !c.is_purchased)}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: c.is_purchased, disabled: !canTick, busy: ticking }}
@@ -317,7 +324,7 @@ function CategoryBlock({
             {split && mine ? (
               <Pressable
                 onPress={() => togglePersonal(c.id, !c.is_personal)}
-                disabled={setPersonal.isPending && setPersonal.variables?.id === c.id}
+                disabled={pending || (setPersonal.isPending && setPersonal.variables?.id === c.id)}
                 accessibilityRole="switch"
                 accessibilityState={{ checked: c.is_personal }}
                 accessibilityLabel={t('bring.personalOn')}
@@ -330,7 +337,7 @@ function CategoryBlock({
                 <Badge label={t('bring.personal')} color="accent" />
               </View>
             ) : null}
-            {mine || isHost ? (
+            {(mine || isHost) && !pending ? (
               <IconButton
                 name="close"
                 size={18}

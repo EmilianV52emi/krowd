@@ -24,6 +24,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
 import { useNotificationsRealtime } from '@/features/notifications';
+import { useResyncOnResume } from '@/hooks/use-resync';
 import { useDesign } from '@/hooks/use-theme';
 import { I18nProvider, useT } from '@/lib/i18n';
 import { pendingInvite } from '@/lib/pending-invite';
@@ -35,7 +36,9 @@ import { AuthProvider, useAuth } from '@/providers/auth-provider';
 SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
+  // Short staleTime so coming back to a screen or the app refetches; focus/reconnect are
+  // TanStack's defaults, spelled out because the PWA relies on them (see useResyncOnResume).
+  defaultOptions: { queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: true, refetchOnReconnect: true } },
 });
 
 export default function RootLayout() {
@@ -81,6 +84,7 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
+  useResyncOnResume();
   const t = useT();
   const { scheme, colors, fonts } = useDesign();
   // Corners and outlines live in style sheets: a new design remounts the screens so every sheet is rebuilt.

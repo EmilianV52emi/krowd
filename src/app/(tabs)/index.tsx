@@ -5,7 +5,7 @@ import { DeletePartySheet } from '@/components/cancel-party-modal';
 import { EventCard, OutingCardView, OutingTicket } from '@/components/cards';
 import { NotificationsBell } from '@/components/notifications-drawer';
 import { Button, EmptyState, ErrorText, Grid, Loading, QueryError, Screen, Section } from '@/components/ui';
-import { useLeaveEvent, useMyEvents } from '@/features/events';
+import { useLeaveEvent, useMyEvents, useMyEventsRealtime } from '@/features/events';
 import { useInFlight } from '@/hooks/use-in-flight';
 import { errorMessage } from '@/lib/errors';
 import { useFeedOutings } from '@/features/outings';
@@ -18,6 +18,7 @@ export default function HomeScreen() {
   const t = useT();
   const me = useMe();
   const events = useMyEvents();
+  useMyEventsRealtime(me.id);
   const outings = useFeedOutings();
   const leave = useLeaveEvent();
   const once = useInFlight();
