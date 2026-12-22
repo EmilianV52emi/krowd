@@ -7,173 +7,305 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ErrorText, FieldLabel, IconButton, Loading, Row, Section, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import {
+  DEFAULT_CURRENCY,
   formatMoney,
   parseAmount,
-  perPerson,
-  useBill,
+  useBills,
+  useDeleteBill,
   useReceiptUrl,
-  useRemoveReceipt,
   useSaveBill,
-  useUploadReceipt,
+  type SaveBill,
 } from '@/features/bill';
-import { usePotluck } from '@/features/potluck';
+import { effectiveShopper, usePotluck } from '@/features/potluck';
+import { settle, sharedPart, sharesOf, type SettleBill, type SettleLine } from '@/features/settle';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useInFlight } from '@/hooks/use-in-flight';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
-import { CameraDeniedError, takeOrChoose } from '@/lib/photos';
-import type { EventBill, EventGuest } from '@/lib/types';
-
-const DEFAULT_CURRENCY = 'RON';
-const MAX_PEOPLE = 500;
+import { CameraDeniedError, takeOrChoose, type Photo } from '@/lib/photos';
+import type { EventBill, EventGuest, PotluckContribution } from '@/lib/types';
 
 type Props = {
   eventId: string;
   meId: string;
   hostId: string;
-  /** Who buys and paid: the host unless they picked someone going. */
-  shopperId: string;
-  /** Everyone going: the default split, and who can be the shopper. */
-  going: EventGuest[];
+  /** Everyone on the list; those going share the receipts. */
+  guests: EventGuest[];
 };
 
+/** A personal line, with whether the viewer may price it. */
+type PersonalLine = PotluckContribution & { canPrice: boolean };
+
 /**
- * The receipt for the split-bill categories: the shopper (the host by default)
- * uploads it, enters the total and how many people share it; everyone sees what
- * they owe and to whom.
+ * The party's receipts (one per shop / payer). Personal lines are paid only by
+ * whoever asked for them; the rest of each receipt is shared by everyone going,
+ * and owed to whoever paid it. Everyone sees their own breakdown and who to pay;
+ * the host also sees every payment.
  */
-export function BillCard({ eventId, meId, hostId, shopperId, going }: Props) {
+export function BillCard({ eventId, meId, hostId, guests }: Props) {
+  const styles = useDesignStyles(makeStyles);
   const t = useT();
-  const bill = useBill(eventId, true);
+  const theme = useTheme();
+  const data = useBills(eventId, true);
+  const potluck = usePotluck(eventId);
+  const [editing, setEditing] = useState<string | null>(null);
+
   const isHost = meId === hostId;
-  const goingCount = going.length;
-  const shopperName = going.find((g) => g.user_id === shopperId)?.profile?.display_name.split(' ')[0] ?? t('notif.someone');
-  const payer = shopperId === meId ? null : shopperName;
+  const going = guests.filter((g) => g.status === 'going');
+  const goingIds = going.map((g) => g.user_id);
+  const goingSet = new Set(goingIds);
+  const name = (id: string) =>
+    id === meId ? t('card.you') : (guests.find((g) => g.user_id === id)?.profile.display_name.split(' ')[0] ?? t('notif.someone'));
+
+  const shopping = (potluck.data ?? []).filter((c) => c.mode === 'split_bill');
+  const shopsFor = new Set(shopping.filter((c) => c.shopper_id === meId && effectiveShopper(c, hostId, goingSet) === meId).map((c) => c.id));
+  const bills = data.data?.bills ?? [];
+  // Personal lines the viewer can see: their own, or all of them for the host / shopper / payer.
+  const personal: PersonalLine[] = shopping.flatMap((c) =>
+    c.contributions
+      .filter((x) => x.is_personal)
+      .map((x) => ({
+        ...x,
+        personal_amount: x.personal_amount == null ? null : Number(x.personal_amount),
+        canPrice: isHost || shopsFor.has(c.id) || bills.some((b) => b.id === x.bill_id && b.paid_by === meId),
+      })),
+  );
+
+  const settleBills: SettleBill[] = bills.map((b) => ({
+    id: b.id,
+    paid_by: b.paid_by,
+    total_amount: b.total_amount,
+    personal_total: data.data?.personalTotals[b.id] ?? 0,
+  }));
+  const lines: SettleLine[] = personal;
+  const debts = settle(settleBills, lines, goingIds);
+  const mine = sharesOf(meId, settleBills, lines, goingIds);
+  const myDebts = debts.filter((d) => d.from === meId || d.to === meId);
+  const currency = bills[0]?.currency ?? DEFAULT_CURRENCY;
+  const money = (n: number) => formatMoney(n, currency);
+  const billTitle = (id: string) => bills.find((b) => b.id === id)?.title ?? t('bill.receipt');
+
+  const formFor = (bill: EventBill | null) => (
+    <BillForm
+      key={bill?.id ?? 'new'}
+      eventId={eventId}
+      meId={meId}
+      isHost={isHost}
+      going={going}
+      name={name}
+      bill={bill}
+      lines={personal.filter((l) => l.canPrice && (l.bill_id == null || l.bill_id === bill?.id))}
+      onDone={() => setEditing(null)}
+    />
+  );
 
   return (
     <Section title={t('bill.title')}>
-      {bill.isPending ? (
+      {data.isPending ? (
         <Loading />
       ) : (
         <>
-          {isHost ? <ShopperPicker eventId={eventId} meId={meId} hostId={hostId} shopperId={shopperId} going={going} /> : null}
-          {isHost || shopperId === meId ? (
-            // Remount when the stored numbers change so the form starts from them.
-            <HostBill
-              key={`${bill.data?.total_amount ?? ''}|${bill.data?.split_count ?? ''}`}
-              eventId={eventId}
-              bill={bill.data ?? null}
-              goingCount={goingCount}
-              payer={payer}
-            />
+          {bills.length ? (
+            <View style={[styles.box, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
+              <ThemedText type="bold">{t('bill.yourShare')}</ThemedText>
+              {mine.map((s) => (
+                <View key={s.billId} style={{ gap: 2 }}>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {t('bill.toName', { name: name(s.to), receipt: billTitle(s.billId) })}
+                  </ThemedText>
+                  {s.shared ? <MoneyRow label={t('bill.sharedLine')} amount={money(s.shared)} /> : null}
+                  {s.personal.map((p) => (
+                    <MoneyRow key={p.id} label={t('bill.personalLine', { what: p.body })} amount={money(p.amount)} />
+                  ))}
+                  <MoneyRow label="=" amount={money(s.total)} bold />
+                </View>
+              ))}
+              {myDebts.length ? (
+                myDebts.map((d) => (
+                  <ThemedText key={`${d.from}-${d.to}`} type="bold" themeColor="primary">
+                    {d.from === meId
+                      ? t('bill.youPay', { name: name(d.to), amount: money(d.amount) })
+                      : t('bill.paysYou', { name: name(d.from), amount: money(d.amount) })}
+                  </ThemedText>
+                ))
+              ) : (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {t('bill.settled')}
+                </ThemedText>
+              )}
+            </View>
           ) : (
-            <GuestBill bill={bill.data ?? null} goingCount={goingCount} payer={payer} />
+            <ThemedText type="small" themeColor="textSecondary">
+              {t(isHost || shopsFor.size ? 'bill.emptyHost' : 'bill.emptyGuest')}
+            </ThemedText>
           )}
+
+          {isHost && debts.length ? (
+            <View style={{ gap: Spacing.one }}>
+              <FieldLabel>{t('bill.allPayments')}</FieldLabel>
+              {debts.map((d) => (
+                <MoneyRow key={`${d.from}-${d.to}`} label={`${name(d.from)} → ${name(d.to)}`} amount={money(d.amount)} />
+              ))}
+            </View>
+          ) : null}
+
+          {bills.map((b) =>
+            editing === b.id ? (
+              formFor(b)
+            ) : (
+              <ReceiptCard
+                key={b.id}
+                eventId={eventId}
+                bill={b}
+                personalTotal={data.data?.personalTotals[b.id] ?? 0}
+                goingCount={going.length}
+                payer={name(b.paid_by)}
+                canEdit={isHost || b.paid_by === meId}
+                onEdit={() => setEditing(b.id)}
+              />
+            ),
+          )}
+
+          {editing === 'new' ? (
+            formFor(null)
+          ) : isHost || shopsFor.size ? (
+            <Button variant="secondary" icon="add" title={t('bill.addReceipt')} onPress={() => setEditing('new')} />
+          ) : null}
+          {data.error ? <ErrorText message={errorMessage(data.error)} /> : null}
         </>
       )}
     </Section>
   );
 }
 
-/** Host only: hand the shopping (and the receipt) to someone going, or keep it. */
-function ShopperPicker({ eventId, meId, hostId, shopperId, going }: Props) {
+function MoneyRow({ label, amount, bold }: { label: string; amount: string; bold?: boolean }) {
+  return (
+    <Row style={{ justifyContent: 'space-between' }}>
+      <ThemedText type={bold ? 'bold' : 'default'} numberOfLines={1} style={{ flex: 1 }}>
+        {label}
+      </ThemedText>
+      <ThemedText type="mono" themeColor={bold ? 'text' : 'textSecondary'}>
+        {amount}
+      </ThemedText>
+    </Row>
+  );
+}
+
+function ReceiptCard({
+  eventId,
+  bill,
+  personalTotal,
+  goingCount,
+  payer,
+  canEdit,
+  onEdit,
+}: {
+  eventId: string;
+  bill: EventBill;
+  personalTotal: number;
+  goingCount: number;
+  payer: string;
+  canEdit: boolean;
+  onEdit: () => void;
+}) {
+  const styles = useDesignStyles(makeStyles);
   const t = useT();
-  const save = useSaveBill(eventId);
+  const theme = useTheme();
+  const remove = useDeleteBill(eventId);
   const once = useInFlight();
-  const pickShopper = (id: string) =>
-    id !== shopperId && once('shopper', (done) => save.mutate({ shopper_id: id === hostId ? null : id }, { onSettled: done }));
+  // Two taps instead of Alert.alert, which does nothing on the web.
+  const [confirming, setConfirming] = useState(false);
+  const { perPerson } = sharedPart({ ...bill, personal_total: personalTotal }, goingCount);
+  const money = (n: number) => formatMoney(n, bill.currency);
 
   return (
-    <View style={{ gap: Spacing.two }}>
-      <View>
-        <FieldLabel>{t('bill.shopper')}</FieldLabel>
-        <ThemedText type="small" themeColor="textSecondary">
-          {t('bill.shopperHelp')}
+    <View style={[styles.box, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
+      <Row>
+        <ThemedText type="bold" numberOfLines={1} style={{ flex: 1 }}>
+          {bill.title ?? t('bill.receipt')}
         </ThemedText>
-      </View>
-      <Row style={{ flexWrap: 'wrap' }}>
-        {going.map((g) => (
-          <Chip
-            key={g.user_id}
-            icon={g.user_id === shopperId ? 'bag-handle' : undefined}
-            label={g.user_id === meId ? t('card.you') : (g.profile.display_name.split(' ')[0] ?? t('notif.someone'))}
-            selected={g.user_id === shopperId}
-            onPress={save.isPending ? undefined : () => pickShopper(g.user_id)}
-          />
-        ))}
+        <ThemedText type="mono">{money(bill.total_amount)}</ThemedText>
       </Row>
-      {save.error ? <ErrorText message={errorMessage(save.error)} /> : null}
+      <ThemedText type="small" themeColor="textSecondary">
+        {t('bill.paidByName', { name: payer })}
+        {' · '}
+        {t('bill.sharedEach', { amount: money(perPerson) })}
+        {personalTotal > 0 ? ` · ${t('bill.personalPart', { amount: money(personalTotal) })}` : ''}
+      </ThemedText>
+      {bill.receipt_path ? <Receipt path={bill.receipt_path} /> : null}
+      {canEdit ? (
+        <Row>
+          <Button small variant="secondary" icon="create-outline" title={t('bill.edit')} onPress={onEdit} />
+          <Button
+            small
+            variant="ghost"
+            title={confirming ? t('bill.deleteConfirm') : t('common.remove')}
+            loading={remove.isPending}
+            onPress={() => (confirming ? once('delete', (done) => remove.mutate(bill, { onSettled: done })) : setConfirming(true))}
+          />
+        </Row>
+      ) : null}
+      {remove.error ? <ErrorText message={errorMessage(remove.error)} /> : null}
     </View>
   );
 }
 
-function GuestBill({ bill, goingCount, payer }: { bill: EventBill | null; goingCount: number; payer: string | null }) {
-  const t = useT();
-  const total = bill?.total_amount != null ? Number(bill.total_amount) : null;
-  return (
-    <>
-      <Summary total={total} people={bill?.split_count ?? goingCount} currency={bill?.currency ?? DEFAULT_CURRENCY} payer={payer} />
-      {bill?.receipt_path ? <Receipt path={bill.receipt_path} /> : null}
-      {total == null && !bill?.receipt_path ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          {t('bill.emptyGuest')}
-        </ThemedText>
-      ) : null}
-    </>
-  );
-}
-
-/** The host's or the shopper's editor. */
-function HostBill({
+/** Add or edit one receipt: shop, who paid, total, photo, prices of the personal lines on it. */
+function BillForm({
   eventId,
+  meId,
+  isHost,
+  going,
+  name,
   bill,
-  goingCount,
-  payer,
+  lines,
+  onDone,
 }: {
   eventId: string;
+  meId: string;
+  isHost: boolean;
+  going: EventGuest[];
+  name: (id: string) => string;
   bill: EventBill | null;
-  goingCount: number;
-  payer: string | null;
+  lines: PersonalLine[];
+  onDone: () => void;
 }) {
+  const styles = useDesignStyles(makeStyles);
   const t = useT();
-  const potluck = usePotluck(eventId);
-  const hasPersonal = potluck.data?.some((c) => c.mode === 'split_bill' && c.contributions.some((x) => x.is_personal)) ?? false;
+  const theme = useTheme();
   const save = useSaveBill(eventId);
-  const upload = useUploadReceipt(eventId);
-  const removeReceipt = useRemoveReceipt(eventId);
-  const [pickError, setPickError] = useState<string | null>(null);
-  // Picking + uploading, removing and saving: one at a time, whatever the tap speed.
   const once = useInFlight();
 
-  const currency = bill?.currency ?? DEFAULT_CURRENCY;
-  const [totalText, setTotalText] = useState(bill?.total_amount != null ? String(Number(bill.total_amount)) : '');
-  const [custom, setCustom] = useState<number | null>(bill?.split_count ?? null);
+  const [title, setTitle] = useState(bill?.title ?? '');
+  const [paidBy, setPaidBy] = useState(bill?.paid_by ?? meId);
+  const [totalText, setTotalText] = useState(bill ? String(bill.total_amount) : '');
+  // undefined = keep the stored photo, null = remove it, Photo = replace it.
+  const [photo, setPhoto] = useState<Photo | null | undefined>(undefined);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const initialPrice = (l: PersonalLine) => (bill && l.bill_id === bill.id && l.personal_amount != null ? String(l.personal_amount) : '');
+  const [prices, setPrices] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.id, initialPrice(l)])));
 
+  const currency = bill?.currency ?? DEFAULT_CURRENCY;
   const total = parseAmount(totalText);
-  const invalid = Number.isNaN(total);
-  const people = custom ?? goingCount;
-  const dirty = !invalid && (total !== (bill?.total_amount != null ? Number(bill.total_amount) : null) || custom !== (bill?.split_count ?? null));
+  const parsed = lines.map((l) => ({ line: l, text: prices[l.id] ?? '', amount: parseAmount(prices[l.id] ?? '') }));
+  const invalid = total == null || Number.isNaN(total) || parsed.some((p) => Number.isNaN(p.amount));
 
   const lastPick = useRef(0);
   const pick = async (source: 'camera' | 'library') => {
-    // A double tap would open the chooser twice. Only a short debounce here, not a lock:
-    // Safari doesn't always tell us when the chooser is cancelled, and a stuck lock would
-    // leave the button dead. The upload itself is locked below.
-    if (Date.now() - lastPick.current < 1000 || upload.isPending) return;
+    // A double tap would open the chooser twice; Safari doesn't always say when it's cancelled, so no lock.
+    if (Date.now() - lastPick.current < 1000) return;
     lastPick.current = Date.now();
     setPickError(null);
     try {
-      const photo = await takeOrChoose(source);
-      if (photo) once('receipt', (done) => upload.mutate({ photo, previous: bill?.receipt_path ?? null }, { onSettled: done }));
+      const p = await takeOrChoose(source);
+      if (p) setPhoto(p);
     } catch (e) {
       setPickError(e instanceof CameraDeniedError ? t('photo.cameraDenied') : errorMessage(e));
     }
   };
-
-  // On the web (iPhone PWA included) the file chooser already offers the camera, and it
-  // must open straight from the tap, so no menu in between.
-  const chooseReceipt = () =>
+  // On the web (iPhone PWA included) the file chooser already offers the camera and must open straight from the tap.
+  const choosePhoto = () =>
     Platform.OS === 'web'
       ? pick('library')
       : Alert.alert(t('bill.receipt'), undefined, [
@@ -182,33 +314,41 @@ function HostBill({
           { text: t('common.cancel'), style: 'cancel' },
         ]);
 
-  const error = pickError ?? (upload.error || removeReceipt.error || save.error ? errorMessage(upload.error ?? removeReceipt.error ?? save.error) : null);
+  const submit = () => {
+    if (invalid || save.isPending) return;
+    const v: SaveBill = {
+      id: bill?.id,
+      title: title.trim() || null,
+      paid_by: paidBy,
+      total_amount: total,
+      photo,
+      previousReceipt: bill?.receipt_path ?? null,
+      // Only what changed: one call per line.
+      prices: parsed
+        .filter((p) => p.text.trim() !== initialPrice(p.line))
+        .map((p) => ({ id: p.line.id, amount: p.amount as number | null })),
+    };
+    once('save', (done) => save.mutate(v, { onSuccess: onDone, onSettled: done }));
+  };
+
+  const stored = photo === undefined ? (bill?.receipt_path ?? null) : null;
 
   return (
-    <>
-      <Summary total={invalid ? null : total} people={people} currency={currency} payer={payer} />
+    <View style={[styles.box, { borderColor: theme.primary, backgroundColor: theme.backgroundElement }]}>
+      <TextField label={t('bill.store')} placeholder={t('bill.storePlaceholder')} value={title} onChangeText={setTitle} maxLength={60} />
 
-      {bill?.receipt_path ? <Receipt path={bill.receipt_path} /> : null}
-      <Row>
-        <Button
-          small
-          variant="secondary"
-          icon="receipt-outline"
-          title={t(bill?.receipt_path ? 'bill.replaceReceipt' : 'bill.addReceipt')}
-          loading={upload.isPending}
-          onPress={chooseReceipt}
-        />
-        {bill?.receipt_path ? (
-          <Button
-            small
-            variant="ghost"
-            title={t('common.remove')}
-            loading={removeReceipt.isPending}
-            disabled={upload.isPending}
-            onPress={() => once('receipt', (done) => removeReceipt.mutate(bill.receipt_path!, { onSettled: done }))}
-          />
-        ) : null}
-      </Row>
+      <View style={{ gap: Spacing.two }}>
+        <FieldLabel>{t('bill.paidBy')}</FieldLabel>
+        {isHost ? (
+          <Row style={{ flexWrap: 'wrap' }}>
+            {going.map((g) => (
+              <Chip key={g.user_id} label={name(g.user_id)} selected={g.user_id === paidBy} onPress={() => setPaidBy(g.user_id)} />
+            ))}
+          </Row>
+        ) : (
+          <ThemedText>{name(paidBy)}</ThemedText>
+        )}
+      </View>
 
       <TextField
         label={t('bill.total', { currency })}
@@ -218,87 +358,60 @@ function HostBill({
         value={totalText}
         onChangeText={setTotalText}
         maxLength={10}
-        error={invalid ? t('bill.invalidAmount') : null}
+        error={totalText.trim() && Number.isNaN(total) ? t('bill.invalidAmount') : null}
       />
-      {hasPersonal ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          {t('bill.personalLines')}
-        </ThemedText>
-      ) : null}
 
-      <View style={{ gap: Spacing.two }}>
-        <FieldLabel>{t('bill.splitBetween')}</FieldLabel>
-        <Row style={{ flexWrap: 'wrap' }}>
-          <Chip label={t('bill.everyoneGoing', { n: goingCount })} selected={custom == null} onPress={() => setCustom(null)} />
-          <Chip label={t('bill.custom')} selected={custom != null} onPress={() => setCustom(custom ?? Math.max(1, goingCount))} />
-        </Row>
-        {custom != null ? (
-          <Row>
-            <IconButton
-              name="remove-circle-outline"
-              size={32}
-              color={custom > 1 ? 'primary' : 'textSecondary'}
-              label={t('bill.lessPeople')}
-              onPress={() => setCustom(Math.max(1, custom - 1))}
-            />
-            <ThemedText type="bold" style={{ minWidth: 96, textAlign: 'center' }}>
-              {t('bill.people', { n: custom })}
-            </ThemedText>
-            <IconButton
-              name="add-circle-outline"
-              size={32}
-              color="primary"
-              label={t('bill.morePeople')}
-              onPress={() => setCustom(Math.min(MAX_PEOPLE, custom + 1))}
-            />
-          </Row>
+      {stored ? <Receipt path={stored} /> : null}
+      {photo ? (
+        <View style={[styles.thumb, { borderColor: theme.border }]}>
+          <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="top" />
+        </View>
+      ) : null}
+      <Row>
+        <Button small variant="secondary" icon="receipt-outline" title={t(stored || photo ? 'bill.replaceReceipt' : 'bill.addPhoto')} onPress={choosePhoto} />
+        {stored || photo ? (
+          <Button small variant="ghost" title={t('common.remove')} onPress={() => setPhoto(bill?.receipt_path ? null : undefined)} />
         ) : null}
-      </View>
+      </Row>
 
-      {!bill?.receipt_path && total == null ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          {t('bill.emptyHost')}
-        </ThemedText>
+      {lines.length ? (
+        <View style={{ gap: Spacing.two }}>
+          <View>
+            <FieldLabel>{t('bill.personalPrices')}</FieldLabel>
+            <ThemedText type="small" themeColor="textSecondary">
+              {t('bill.personalPricesHelp')}
+            </ThemedText>
+          </View>
+          {parsed.map((p) => (
+            <Row key={p.line.id} gap={Spacing.two}>
+              <ThemedText numberOfLines={2} style={{ flex: 1 }}>
+                <ThemedText type="bold">{name(p.line.user_id)}</ThemedText>
+                <ThemedText themeColor="textSecondary">{' · '}</ThemedText>
+                {p.line.body}
+              </ThemedText>
+              <View style={{ width: 110 }}>
+                <TextField
+                  placeholder="0,00"
+                  keyboardType="decimal-pad"
+                  inputMode="decimal"
+                  value={p.text}
+                  onChangeText={(v) => setPrices({ ...prices, [p.line.id]: v })}
+                  maxLength={10}
+                  error={Number.isNaN(p.amount) ? t('bill.invalidAmount') : null}
+                />
+              </View>
+            </Row>
+          ))}
+        </View>
       ) : null}
-      {error ? <ErrorText message={error} /> : null}
-      <Button
-        title={t('common.save')}
-        disabled={!dirty}
-        loading={save.isPending}
-        onPress={() => once('save', (done) => save.mutate({ total_amount: total, split_count: custom, currency }, { onSettled: done }))}
-      />
-    </>
-  );
-}
 
-/**
- * "45,50 RON / persoană" big, "182,00 RON ÷ 4 persoane" under it, then who to pay
- * (`payer`: the shopper's name, or null when you're the one who paid).
- */
-function Summary({ total, people, currency, payer }: { total: number | null; people: number; currency: string; payer: string | null }) {
-  const styles = useDesignStyles(makeStyles);
-  const t = useT();
-  const theme = useTheme();
-  const share = perPerson(total, people);
-  return (
-    <View style={[styles.summary, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
-      {share != null ? (
-        <>
-          <ThemedText type="heading" themeColor="primary">
-            {t('bill.perPerson', { amount: formatMoney(share, currency) })}
-          </ThemedText>
-          <ThemedText type="mono" themeColor="textSecondary">
-            {t('bill.formula', { total: formatMoney(total!, currency), people: t('bill.people', { n: people }) })}
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            {payer ? t('bill.payTo', { name: payer }) : t('bill.youPaid')}
-          </ThemedText>
-        </>
-      ) : (
-        <ThemedText type="bold" themeColor="textSecondary">
-          {t('bill.noTotal')}
-        </ThemedText>
-      )}
+      {pickError || save.error ? <ErrorText message={pickError ?? errorMessage(save.error)} /> : null}
+      <Row>
+        <View style={{ flex: 1 }}>
+          <Button title={t('common.save')} disabled={invalid} loading={save.isPending} onPress={submit} />
+        </View>
+        <Button variant="ghost" title={t('common.cancel')} disabled={save.isPending} onPress={onDone} />
+      </Row>
     </View>
   );
 }
@@ -341,7 +454,7 @@ function Receipt({ path }: { path: string }) {
 
 const makeStyles = () =>
   StyleSheet.create({
-    summary: { borderWidth: 1, borderRadius: Radius.lg, padding: Spacing.three, gap: 2 },
+    box: { borderWidth: 1, borderRadius: Radius.lg, padding: Spacing.three, gap: Spacing.two },
     thumb: { height: 180, borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden', justifyContent: 'center' },
     viewer: { flex: 1, gap: Spacing.two },
   });

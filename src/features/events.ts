@@ -326,9 +326,10 @@ export function useEventRealtime(eventId: string | undefined) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'potluck_items', filter }, () =>
         qc.invalidateQueries({ queryKey: ['potluck', eventId] }),
       )
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'potluck_contributions', filter }, () =>
-        qc.invalidateQueries({ queryKey: ['potluck', eventId] }),
-      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'potluck_contributions', filter }, () => {
+        qc.invalidateQueries({ queryKey: ['potluck', eventId] });
+        qc.invalidateQueries({ queryKey: ['bill', eventId] }); // personal sums per receipt
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_bills', filter }, () =>
         qc.invalidateQueries({ queryKey: ['bill', eventId] }),
       )

@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -504,8 +504,9 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
     where table_schema = 'public' and (table_name, column_name) in
       (('events', 'split_bill_enabled'), ('potluck_items', 'mode'), ('potluck_contributions', 'is_purchased'),
        ('event_bills', 'total_amount'), ('event_bills', 'split_count'), ('event_bills', 'receipt_path'),
-       ('event_bills', 'shopper_id'), ('potluck_contributions', 'is_personal'))`)).rows.map((r) => r.c);
-  check('split bill columns exist (events, potluck_items, potluck_contributions, event_bills)', cols.length === 8, cols.join(', '));
+       ('event_bills', 'id'), ('event_bills', 'paid_by'), ('event_bills', 'title'), ('potluck_items', 'shopper_id'),
+       ('potluck_contributions', 'is_personal'), ('potluck_contributions', 'personal_amount'), ('potluck_contributions', 'bill_id'))`)).rows.map((r) => r.c);
+  check('split bill columns exist (events, potluck_items, potluck_contributions, event_bills)', cols.length === 13, cols.join(', '));
   const [rls] = (await db.query(`select relrowsecurity on_ from pg_class where oid = 'public.event_bills'::regclass`)).rows;
   check('event_bills has RLS on', rls?.on_ === true);
   const fns = (await db.query(`select proname from pg_proc where proname in ('set_contribution_purchased', 'can_wish', 'receipt_member', 'receipt_host')`)).rows;
@@ -561,36 +562,61 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
   check('a stranger cannot', (await as(U.D, `select 1 from storage.objects where bucket_id = 'receipts' and name = $1`, [`${sp.id}/r.jpg`])).length === 0);
   check('a junk object name does not break the policy', (await as(U.B, `select 1 from storage.objects where bucket_id = 'receipts' and name = 'not-a-uuid/x'`)).length === 0);
 
-  // Shopper: a going guest buys and pays; they tick, upload the receipt and edit the total.
+  // Shopper per category: a going guest buys that list and ticks it.
   await db.query(`insert into event_guests (event_id, user_id, invited_by) values ($1, $2, $3)`, [sp.id, U.C, U.A]);
   await expectError('only someone going can be the shopper',
-    () => as(U.A, `update event_bills set shopper_id = $2 where event_id = $1`, [sp.id, U.C]), 'must be going');
-  await expectError('a guest cannot make themselves the shopper',
-    () => as(U.B, 'select set_contribution_purchased($1, false)', [wish.id]), 'Only the host');
-  check('a guest cannot appoint themselves', (await as(U.B, `update event_bills set shopper_id = $2 where event_id = $1 returning 1`, [sp.id, U.B])).length === 0);
-  await as(U.A, `update event_bills set shopper_id = $2 where event_id = $1`, [sp.id, U.B]);
+    () => as(U.A, `update potluck_items set shopper_id = $2 where id = $1`, [drinks.id, U.C]), 'must be going');
+  check('a guest cannot appoint themselves', (await as(U.B, `update potluck_items set shopper_id = $2 where id = $1 returning 1`, [drinks.id, U.B])).length === 0);
+  await as(U.A, `update potluck_items set shopper_id = $2 where id = $1`, [drinks.id, U.B]);
   await as(U.B, 'select set_contribution_purchased($1, false)', [wish.id]);
   check('the shopper unticks a line', (await as(U.A, 'select is_purchased from potluck_contributions where id = $1', [wish.id]))[0].is_purchased === false);
-  await as(U.B, `update event_bills set total_amount = 200, split_count = null where event_id = $1`, [sp.id]);
-  check('the shopper updates the total', Number((await as(U.A, 'select total_amount from event_bills where event_id = $1', [sp.id]))[0].total_amount) === 200);
-  await as(U.B, `insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [`${sp.id}/s.jpg`]);
-  check('the shopper uploads a receipt', (await as(U.A, `select 1 from storage.objects where bucket_id = 'receipts' and name = $1`, [`${sp.id}/s.jpg`])).length === 1);
-  await expectError('the shopper cannot hand the job to someone else',
-    () => as(U.B, `update event_bills set shopper_id = $2 where event_id = $1`, [sp.id, U.A]), 'row-level security');
-  check('the shopper cannot delete the bill', (await as(U.B, 'delete from event_bills where event_id = $1 returning 1', [sp.id])).length === 0);
-  await expectError('another guest still cannot tick',
-    () => as(U.C, 'select set_contribution_purchased($1, true)', [wish.id]), 'Only the host');
-  check('a stranger still cannot edit the bill', (await as(U.D, `update event_bills set total_amount = 1 where event_id = $1 returning 1`, [sp.id])).length === 0);
-  await as(U.B, `select rsvp($1, 'maybe')`, [sp.id]);
-  await expectError('a shopper who stops going loses the rights',
-    () => as(U.B, 'select set_contribution_purchased($1, true)', [wish.id]), 'Only the host');
-  check('…and cannot edit the total', (await as(U.B, `update event_bills set total_amount = 1 where event_id = $1 returning 1`, [sp.id])).length === 0);
-  await as(U.B, `select rsvp($1, 'going')`, [sp.id]);
+  await expectError('another guest still cannot tick', () => as(U.C, 'select set_contribution_purchased($1, true)', [wish.id]), 'Only the host');
 
-  // Personal lines: the owner flips it, nobody else.
-  await as(U.B, 'update potluck_contributions set is_personal = true where id = $1', [wish.id]);
-  check('the owner marks their line personal', (await as(U.A, 'select is_personal from potluck_contributions where id = $1', [wish.id]))[0].is_personal === true);
-  check('someone else cannot', (await as(U.C, 'update potluck_contributions set is_personal = false where id = $1 returning 1', [wish.id])).length === 0);
+  // Several receipts, each with whoever paid it.
+  check('the first receipt was paid by the host', (await as(U.B, 'select paid_by from event_bills where event_id = $1', [sp.id]))[0]?.paid_by === U.A);
+  const [b2] = await as(U.B, `insert into event_bills (event_id, title, paid_by, total_amount) values ($1, 'Benzinărie', $2, 120) returning id`, [sp.id, U.B]);
+  check('the shopper adds a second receipt they paid', !!b2?.id);
+  check('the party now has two receipts', (await as(U.C, 'select 1 from event_bills where event_id = $1', [sp.id])).length === 2);
+  await expectError('a shopper cannot add a receipt paid by someone else',
+    () => as(U.B, `insert into event_bills (event_id, paid_by, total_amount) values ($1, $2, 10)`, [sp.id, U.A]), 'row-level security');
+  await expectError('whoever paid must be going',
+    () => as(U.A, `insert into event_bills (event_id, paid_by, total_amount) values ($1, $2, 10)`, [sp.id, U.C]), 'must be going');
+  await expectError('a total is required',
+    () => as(U.A, `insert into event_bills (event_id, total_amount) values ($1, null)`, [sp.id]), 'null value');
+  check('a guest who did not pay cannot edit it', (await as(U.C, `update event_bills set total_amount = 1 where id = $1 returning 1`, [b2.id])).length === 0);
+  check('the payer edits it', (await as(U.B, `update event_bills set total_amount = 125 where id = $1 returning 1`, [b2.id])).length === 1);
+  check('the host edits any receipt', (await as(U.A, `update event_bills set title = 'OMV' where id = $1 returning 1`, [b2.id])).length === 1);
+  await as(U.B, `insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [`${sp.id}/s.jpg`]);
+  check('the shopper uploads a receipt photo', (await as(U.A, `select 1 from storage.objects where bucket_id = 'receipts' and name = $1`, [`${sp.id}/s.jpg`])).length === 1);
+
+  // Personal lines: only the person who asked pays; private to them, the host, the shopper and the payer.
+  await as(U.C, `select rsvp($1, 'going')`, [sp.id]);
+  await db.query(`insert into event_guests (event_id, user_id, invited_by, status) values ($1, $2, $3, 'going')`, [sp.id, U.D, U.A]);
+  const [cig] = await as(U.C, `insert into potluck_contributions (item_id, event_id, body, is_personal) values ($1, $2, 'cigarettes', true) returning id`, [drinks.id, sp.id]);
+  await expectError('a personal line cannot arrive priced',
+    () => as(U.C, `insert into potluck_contributions (item_id, event_id, body, is_personal, personal_amount) values ($1, $2, 'x', true, 1)`, [drinks.id, sp.id]), 'row-level security');
+  await expectError('the owner cannot price it', () => as(U.C, 'update potluck_contributions set personal_amount = 1 where id = $1', [cig.id]), 'permission denied');
+  await expectError('nor through the RPC', () => as(U.C, 'select set_contribution_price($1, $2, 30)', [cig.id, b2.id]), 'Only the host');
+  await expectError('a shared line has no price of its own', () => as(U.B, 'select set_contribution_price($1, $2, 3)', [wish.id, b2.id]), 'Only personal');
+  await as(U.B, 'select set_contribution_price($1, $2, 30)', [cig.id, b2.id]);
+  const [priced] = await as(U.A, 'select personal_amount, bill_id from potluck_contributions where id = $1', [cig.id]);
+  check('the shopper prices it on their receipt', Number(priced?.personal_amount) === 30 && priced.bill_id === b2.id);
+  check('the owner sees their personal line', (await as(U.C, 'select 1 from potluck_contributions where id = $1', [cig.id])).length === 1);
+  check('the shopper sees it', (await as(U.B, 'select 1 from potluck_contributions where id = $1', [cig.id])).length === 1);
+  check('another guest does not', (await as(U.D, 'select 1 from potluck_contributions where id = $1', [cig.id])).length === 0);
+  const [tot] = await as(U.D, 'select personal_total from bill_personal_totals($1) where bill_id = $2', [sp.id, b2.id]);
+  check('…but gets the receipt’s personal sum, to work out the shared part', Number(tot?.personal_total) === 30);
+  check('someone else cannot flip it to shared', (await as(U.D, 'update potluck_contributions set is_personal = false where id = $1 returning 1', [cig.id])).length === 0);
+  await as(U.B, 'delete from event_bills where id = $1', [b2.id]);
+  check('deleting a receipt unlinks its lines', (await as(U.A, 'select bill_id from potluck_contributions where id = $1', [cig.id]))[0].bill_id === null);
+  const [other] = await as(U.A, `insert into events (title, starts_at) values ('Other', now() + interval '1 day') returning id`);
+  await as(U.A, `update events set split_bill_enabled = true where id = $1`, [other.id]);
+  const [oc] = await as(U.A, `insert into potluck_items (event_id, name, category, mode) values ($1, 'Other', 'other', 'split_bill') returning id`, [other.id]);
+  const [ol] = await as(U.A, `insert into potluck_contributions (item_id, event_id, body, is_personal) values ($1, $2, 'gum', true) returning id`, [oc.id, other.id]);
+  const [ob] = await as(U.A, `insert into event_bills (event_id, total_amount) values ($1, 50) returning id`, [other.id]);
+  await as(U.A, 'select set_contribution_price($1, $2, 5)', [ol.id, ob.id]);
+  check('the host gets the receipt sums', (await as(U.A, 'select * from bill_personal_totals($1)', [other.id])).length === 1);
+  check('a stranger gets none', (await as(U.B, 'select * from bill_personal_totals($1)', [other.id])).length === 0);
 }
 
 // --- cancelling a party --------------------------------------------------------------------

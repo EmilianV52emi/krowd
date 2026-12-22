@@ -20,6 +20,8 @@ const SERVER: [RegExp, TKey][] = [
   [/^Cancel the party first/, 'error.cancelFirst'],
   [/can't be shared/, 'error.cantShare'],
   [/^The shopper must be going/, 'error.shopperNotGoing'],
+  [/^Whoever paid must be going/, 'error.payerNotGoing'],
+  [/^Use a number like/, 'bill.invalidAmount'],
   [/^Only the host can do that|^Only the host or the shopper|^Only the person going out|^Not allowed|row-level security|permission denied/i, 'error.notAllowed'],
   [/could not find the .* column|column .* does not exist|PGRST204/i, 'error.schema'],
   [/^Sign in first|JWT expired|invalid JWT|refresh token|not authenticated|Auth session missing/i, 'error.session'],

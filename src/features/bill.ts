@@ -5,79 +5,103 @@ import { uploadReceipt, type Photo } from '@/lib/photos';
 import { supabase, unwrap } from '@/lib/supabase';
 import type { EventBill } from '@/lib/types';
 
-const BILL_COLUMNS = 'event_id, total_amount, currency, split_count, receipt_path, shopper_id, updated_at';
+export const DEFAULT_CURRENCY = 'RON';
+const BILL_COLUMNS = 'id, event_id, title, paid_by, total_amount, currency, receipt_path, created_at, updated_at';
 
-/** The party's bill for its split-bill categories; null until the host fills something in. */
-export function useBill(eventId: string, enabled: boolean) {
+export type Bills = {
+  bills: EventBill[];
+  /** Sum of the personal lines on each receipt — everyone gets it, only some see the lines. */
+  personalTotals: Record<string, number>;
+};
+
+/** The party's receipts, oldest first, with what's personal on each. */
+export function useBills(eventId: string, enabled: boolean) {
   return useQuery({
     queryKey: ['bill', eventId],
     enabled,
-    queryFn: async () =>
-      unwrap(
-        await supabase
-          .from('event_bills')
-          .select(BILL_COLUMNS)
-          .eq('event_id', eventId)
-          .maybeSingle(),
-      ) as EventBill | null,
+    queryFn: async (): Promise<Bills> => {
+      const [bills, totals] = await Promise.all([
+        supabase.from('event_bills').select(BILL_COLUMNS).eq('event_id', eventId).order('created_at'),
+        supabase.rpc('bill_personal_totals', { p_event: eventId }),
+      ]);
+      const personalTotals: Record<string, number> = {};
+      for (const r of (unwrap(totals) ?? []) as { bill_id: string; personal_total: number }[]) {
+        personalTotals[r.bill_id] = Number(r.personal_total);
+      }
+      return {
+        bills: ((unwrap(bills) ?? []) as EventBill[]).map((b) => ({ ...b, total_amount: Number(b.total_amount) })),
+        personalTotals,
+      };
+    },
   });
 }
 
-type BillPatch = Partial<Pick<EventBill, 'total_amount' | 'split_count' | 'receipt_path' | 'currency' | 'shopper_id'>>;
+export type SaveBill = {
+  /** Missing = a new receipt. */
+  id?: string;
+  title: string | null;
+  paid_by: string;
+  total_amount: number;
+  /** A new photo to upload; `null` = remove the current one; undefined = keep. */
+  photo?: Photo | null;
+  previousReceipt: string | null;
+  /** Personal lines on this receipt: their price, or null to take them off it. */
+  prices: { id: string; amount: number | null }[];
+};
 
-/**
- * Update first: the shopper may change the bill but not create it, and Postgres
- * checks an upsert against the insert policy even when the row exists.
- * Only the host ever gets to the insert.
- */
-async function upsertBill(eventId: string, patch: BillPatch) {
-  const updated = unwrap(
-    await supabase.from('event_bills').update(patch).eq('event_id', eventId).select(BILL_COLUMNS).maybeSingle(),
-  ) as EventBill | null;
-  if (updated) return updated;
-  return unwrap(
-    await supabase
-      .from('event_bills')
-      .upsert({ event_id: eventId, ...patch }, { onConflict: 'event_id' })
-      .select(BILL_COLUMNS)
-      .single(),
-  ) as EventBill;
-}
-
-function useBillCache(eventId: string) {
-  const qc = useQueryClient();
-  return (bill: EventBill) => qc.setQueryData(['bill', eventId], bill);
-}
-
-/** Host or shopper: total and how many people share it. Host only: who's the shopper. */
+/** Host or shopper: adds or edits one receipt, its photo and the personal prices on it. */
 export function useSaveBill(eventId: string) {
-  const onSuccess = useBillCache(eventId);
-  return useMutation({ mutationFn: (patch: BillPatch) => upsertBill(eventId, patch), onSuccess });
-}
-
-/** Host or shopper: uploads a new receipt photo, then drops the one it replaces. */
-export function useUploadReceipt(eventId: string) {
-  const onSuccess = useBillCache(eventId);
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ photo, previous }: { photo: Photo; previous: string | null }) => {
-      const path = await uploadReceipt(eventId, photo);
-      const bill = await upsertBill(eventId, { receipt_path: path });
-      if (previous && previous !== path) await supabase.storage.from('receipts').remove([previous]);
-      return bill;
+    mutationFn: async (v: SaveBill) => {
+      let receipt_path = v.previousReceipt;
+      if (v.photo) receipt_path = await uploadReceipt(eventId, v.photo);
+      else if (v.photo === null) receipt_path = null;
+
+      const row = { title: v.title, paid_by: v.paid_by, total_amount: v.total_amount, receipt_path };
+      const saved = unwrap(
+        v.id
+          ? await supabase.from('event_bills').update(row).eq('id', v.id).select('id').single()
+          : await supabase.from('event_bills').insert({ ...row, event_id: eventId }).select('id').single(),
+      ) as { id: string };
+
+      for (const p of v.prices) {
+        unwrap(
+          await supabase.rpc('set_contribution_price', {
+            p_id: p.id,
+            p_bill: p.amount == null ? null : saved.id,
+            p_amount: p.amount,
+          }),
+        );
+      }
+      // Other guests can't see personal lines, so their realtime never hears about the
+      // prices; touching the receipt afterwards tells everyone to refetch the sums.
+      if (v.prices.length) unwrap(await supabase.from('event_bills').update({ title: v.title }).eq('id', saved.id));
+
+      if (v.previousReceipt && v.previousReceipt !== receipt_path) {
+        await supabase.storage.from('receipts').remove([v.previousReceipt]);
+      }
+      return saved;
     },
-    onSuccess,
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['bill', eventId] });
+      qc.invalidateQueries({ queryKey: ['potluck', eventId] });
+    },
   });
 }
 
-export function useRemoveReceipt(eventId: string) {
-  const onSuccess = useBillCache(eventId);
+/** Host or whoever paid: removes a receipt; its personal lines lose their price. */
+export function useDeleteBill(eventId: string) {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (path: string) => {
-      const bill = await upsertBill(eventId, { receipt_path: null });
-      await supabase.storage.from('receipts').remove([path]);
-      return bill;
+    mutationFn: async (bill: Pick<EventBill, 'id' | 'receipt_path'>) => {
+      unwrap(await supabase.from('event_bills').delete().eq('id', bill.id));
+      if (bill.receipt_path) await supabase.storage.from('receipts').remove([bill.receipt_path]);
     },
-    onSuccess,
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['bill', eventId] });
+      qc.invalidateQueries({ queryKey: ['potluck', eventId] });
+    },
   });
 }
 
@@ -93,12 +117,6 @@ export function useReceiptUrl(path: string | null | undefined) {
       return data.signedUrl;
     },
   });
-}
-
-/** Cents-exact share per person, rounded half-up to 2 decimals; null when there's nothing to split. */
-export function perPerson(total: number | null | undefined, people: number) {
-  if (total == null || !Number.isFinite(total) || total <= 0 || people < 1) return null;
-  return Math.round((Math.round(total * 100) / people)) / 100;
 }
 
 /** "45,50 RON" / "45.50 RON" — always two decimals. */

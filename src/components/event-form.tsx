@@ -20,9 +20,9 @@ export type EventFormResult = {
 };
 
 const CAPACITIES = [null, 10, 20, 40, 80] as const;
-const DEFAULT_CATEGORIES: TKey[] = ['bring.preset.drinks', 'bring.preset.snacks'];
-/** The usual case: food is potluck, drinks are bought together and split. */
-const DEFAULT_SPLIT: TKey[] = ['bring.preset.drinks'];
+const DEFAULT_CATEGORIES: TKey[] = ['bring.preset.drinks', 'bring.preset.snacks', 'bring.preset.other'];
+/** The usual case: food is potluck, drinks and odds and ends (ice, cups…) are bought together and split. */
+const DEFAULT_SPLIT: TKey[] = ['bring.preset.drinks', 'bring.preset.other'];
 
 function nextSaturdayEvening() {
   const d = new Date();

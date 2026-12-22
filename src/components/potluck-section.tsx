@@ -4,10 +4,12 @@ import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Badge, Chip, ErrorText, Icon, IconButton, Row, Section, Segmented, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
+import { DEFAULT_CURRENCY, formatMoney } from '@/features/bill';
 import { useSetEventFlag } from '@/features/events';
 import {
   BRING_PRESETS,
   CATEGORY_ICON,
+  effectiveShopper,
   useAddCategory,
   useAddContribution,
   useDeleteCategory,
@@ -16,6 +18,7 @@ import {
   useSetCategoryMode,
   useSetPersonal,
   useSetPurchased,
+  useSetShopper,
   type BringCategory,
 } from '@/features/potluck';
 import { useDesignStyles } from '@/hooks/use-design-styles';
@@ -29,8 +32,7 @@ type Props = {
   eventId: string;
   meId: string;
   isHost: boolean;
-  /** Who buys the shopping-list categories (the host unless they picked someone going). */
-  shopperId: string;
+  hostId: string;
   guests: EventGuest[];
   splitEnabled: boolean;
 };
@@ -39,9 +41,9 @@ type Props = {
  * "Who brings what": the host only sets categories (Drinks, Food…);
  * each guest writes in their own words what they bring under each one.
  * With split bill on, a category can instead be a shared shopping list,
- * which the shopper ticks off.
+ * which its shopper (the host unless they pick someone going) ticks off.
  */
-export function PotluckSection({ eventId, meId, isHost, shopperId, guests, splitEnabled }: Props) {
+export function PotluckSection({ eventId, meId, isHost, hostId, guests, splitEnabled }: Props) {
   const t = useT();
   const theme = useTheme();
   const potluck = usePotluck(eventId);
@@ -52,6 +54,7 @@ export function PotluckSection({ eventId, meId, isHost, shopperId, guests, split
   // Anyone on the list who hasn't said no can ask for something on a shopping list.
   const canWish = !!myStatus && myStatus !== 'declined';
   const profiles = new Map(guests.map((g) => [g.user_id, g.profile]));
+  const going = guests.filter((g) => g.status === 'going');
   const categories = potluck.data ?? [];
   const bringers = new Set(
     categories.filter((c) => !(splitEnabled && c.mode === 'split_bill')).flatMap((c) => c.contributions.map((x) => x.user_id)),
@@ -99,7 +102,8 @@ export function PotluckSection({ eventId, meId, isHost, shopperId, guests, split
           category={c}
           meId={meId}
           isHost={isHost}
-          shopperId={shopperId}
+          hostId={hostId}
+          going={going}
           canBring={canBring}
           canWish={canWish}
           splitEnabled={splitEnabled}
@@ -117,7 +121,8 @@ function CategoryBlock({
   category,
   meId,
   isHost,
-  shopperId,
+  hostId,
+  going,
   canBring,
   canWish,
   splitEnabled,
@@ -127,7 +132,8 @@ function CategoryBlock({
   category: BringCategory;
   meId: string;
   isHost: boolean;
-  shopperId: string;
+  hostId: string;
+  going: EventGuest[];
   canBring: boolean;
   canWish: boolean;
   splitEnabled: boolean;
@@ -142,7 +148,10 @@ function CategoryBlock({
   const setMode = useSetCategoryMode(eventId);
   const setPurchased = useSetPurchased(eventId);
   const setPersonal = useSetPersonal(eventId);
+  const setShopper = useSetShopper(eventId);
   const [text, setText] = useState('');
+  const [personal, setPersonalDraft] = useState(false);
+  const [pickingShopper, setPickingShopper] = useState(false);
   // One request per line / tick / delete at a time; the same text can't go in twice within 800 ms.
   const once = useInFlight();
   const onceText = useInFlight(800);
@@ -150,11 +159,12 @@ function CategoryBlock({
   // Turning split bill off for the party keeps each category's choice for later.
   const split = splitEnabled && category.mode === 'split_bill';
   const canAdd = split ? canWish : canBring;
+  const shopperId = effectiveShopper(category, hostId, new Set(going.map((g) => g.user_id)));
   const isShopper = shopperId === meId;
   const canTick = isHost || isShopper;
-  const shopperName = isShopper ? t('card.you') : (profiles.get(shopperId)?.display_name.split(' ')[0] ?? t('notif.someone'));
+  const firstName = (id: string) => (id === meId ? t('card.you') : (profiles.get(id)?.display_name.split(' ')[0] ?? t('notif.someone')));
   const bought = category.contributions.filter((c) => c.is_purchased).length;
-  const error = add.error ?? setPurchased.error ?? setMode.error ?? setPersonal.error;
+  const error = add.error ?? setPurchased.error ?? setMode.error ?? setPersonal.error ?? setShopper.error;
 
   const submit = () => {
     const body = text.trim();
@@ -162,9 +172,12 @@ function CategoryBlock({
     onceText(`add:${body.toLowerCase()}`, (done) =>
       once('add', (doneAdd) =>
         add.mutate(
-          { itemId: category.id, body },
+          { itemId: category.id, body, isPersonal: split && personal },
           {
-            onSuccess: () => setText(''),
+            onSuccess: () => {
+              setText('');
+              setPersonalDraft(false);
+            },
             onSettled: () => {
               doneAdd();
               done();
@@ -180,6 +193,13 @@ function CategoryBlock({
 
   const togglePersonal = (id: string, value: boolean) =>
     once(`personal:${id}`, (done) => setPersonal.mutate({ id, value }, { onSettled: done }));
+
+  const pickShopper = (id: string) => {
+    setPickingShopper(false);
+    if (id !== shopperId) {
+      once('shopper', (done) => setShopper.mutate({ id: category.id, shopperId: id === hostId ? null : id }, { onSettled: done }));
+    }
+  };
 
   const removeLine = (id: string) => once(`remove:${id}`, (done) => remove.mutate(id, { onSettled: done }));
 
@@ -236,12 +256,28 @@ function CategoryBlock({
       ) : null}
       {split ? (
         <>
-          <Row gap={Spacing.one}>
-            <Icon name="bag-handle-outline" size={14} color="textSecondary" />
-            <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={{ flex: 1 }}>
-              {t('bring.shopper', { name: shopperName })}
-            </ThemedText>
-          </Row>
+          <Pressable
+            disabled={!isHost || setShopper.isPending}
+            onPress={() => setPickingShopper(!pickingShopper)}
+            accessibilityRole={isHost ? 'button' : undefined}
+            accessibilityLabel={isHost ? t('bring.changeShopper') : undefined}
+            accessibilityState={{ expanded: isHost ? pickingShopper : undefined }}
+            hitSlop={6}>
+            <Row gap={Spacing.one}>
+              <Icon name="bag-handle-outline" size={14} color="textSecondary" />
+              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={{ flexShrink: 1 }}>
+                {t('bring.shopper', { name: firstName(shopperId) })}
+              </ThemedText>
+              {isHost ? <Icon name={pickingShopper ? 'chevron-up' : 'chevron-down'} size={14} color="textSecondary" /> : null}
+            </Row>
+          </Pressable>
+          {isHost && pickingShopper ? (
+            <Row style={{ flexWrap: 'wrap' }}>
+              {going.map((g) => (
+                <Chip key={g.user_id} label={firstName(g.user_id)} selected={g.user_id === shopperId} onPress={() => pickShopper(g.user_id)} />
+              ))}
+            </Row>
+          ) : null}
           <ThemedText type="small" themeColor="textSecondary">
             {t(isShopper ? 'bring.splitHintShopper' : isHost ? 'bring.splitHintHost' : 'bring.splitHintGuest')}
           </ThemedText>
@@ -274,6 +310,9 @@ function CategoryBlock({
               <ThemedText themeColor={done ? 'textSecondary' : 'text'} style={done ? { textDecorationLine: 'line-through' } : undefined}>
                 {c.body}
               </ThemedText>
+              {split && c.is_personal && c.personal_amount != null ? (
+                <ThemedText type="mono" themeColor="textSecondary">{` · ${formatMoney(Number(c.personal_amount), DEFAULT_CURRENCY)}`}</ThemedText>
+              ) : null}
             </ThemedText>
             {split && mine ? (
               <Pressable
@@ -305,6 +344,16 @@ function CategoryBlock({
         );
       })}
 
+      {canAdd && split ? (
+        <View style={{ alignSelf: 'flex-start' }}>
+          <Chip
+            icon={personal ? 'checkmark' : 'person-outline'}
+            label={t('bring.personalOnly')}
+            selected={personal}
+            onPress={() => setPersonalDraft(!personal)}
+          />
+        </View>
+      ) : null}
       {canAdd ? (
         <Row gap={Spacing.one}>
           <View style={{ flex: 1 }}>

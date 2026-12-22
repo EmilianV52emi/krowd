@@ -25,7 +25,6 @@ import {
   useRemoveGuest,
   useRsvp,
 } from '@/features/events';
-import { useBill } from '@/features/bill';
 import { useReport } from '@/features/friends';
 import { usePhotoCredit } from '@/features/venues';
 import { useDesignStyles } from '@/hooks/use-design-styles';
@@ -142,12 +141,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
   const canInvite = isHost || (e.guest_can_invite && !!myRow) || e.visibility === 'public';
 
   const byStatus = (s: RsvpStatus) => guests.data?.filter((g) => g.status === s) ?? [];
-  const going = byStatus('going');
-  const headcount = going.length;
-  // Whoever the host picked to do the shopping, as long as they're still going; else the host.
-  const bill = useBill(e.id, e.split_bill_enabled);
-  const pickedShopper = bill.data?.shopper_id;
-  const shopperId = pickedShopper && going.some((g) => g.user_id === pickedShopper) ? pickedShopper : e.host_id;
+  const headcount = byStatus('going').length;
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -325,12 +319,12 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
               eventId={e.id}
               meId={me.id}
               isHost={isHost}
-              shopperId={shopperId}
+              hostId={e.host_id}
               guests={guests.data ?? []}
               splitEnabled={e.split_bill_enabled}
             />
 
-            {e.split_bill_enabled ? <BillCard eventId={e.id} meId={me.id} hostId={e.host_id} shopperId={shopperId} going={going} /> : null}
+            {e.split_bill_enabled ? <BillCard eventId={e.id} meId={me.id} hostId={e.host_id} guests={guests.data ?? []} /> : null}
 
             <TracksSection
               eventId={e.id}

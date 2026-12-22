@@ -121,6 +121,8 @@ export type PotluckItem = {
   mode: BringMode;
   qty_needed: number;
   sort: number;
+  /** Shopping lists only: who buys it; null = the host. */
+  shopper_id: string | null;
 };
 
 /** One guest's free-text answer under a category: "vodka, apă minerală, vin". */
@@ -132,22 +134,27 @@ export type PotluckContribution = {
   body: string;
   /** Split-bill lists only: the host ticked it as bought. */
   is_purchased: boolean;
-  /** Split-bill lists only: the owner pays for it, it stays out of the total. */
+  /** Split-bill lists only: only the owner pays for it. Hidden from other guests. */
   is_personal: boolean;
+  /** Personal lines: the price, set by the host / shopper / payer… */
+  personal_amount: number | null;
+  /** …and the receipt it was on. */
+  bill_id: string | null;
   created_at: string;
 };
 
-/** One per party: the receipt for the split-bill categories and how it's shared. */
+/** One receipt for the split-bill categories; a party can have several (shops, payers). */
 export type EventBill = {
+  id: string;
   event_id: string;
-  total_amount: number | null;
+  /** "Carrefour", "Benzinărie"; null = just "Receipt". */
+  title: string | null;
+  paid_by: string;
+  total_amount: number;
   currency: string;
-  /** null = everyone going. */
-  split_count: number | null;
   /** Path in the private `receipts` bucket. */
   receipt_path: string | null;
-  /** Who buys and pays; null = the host. */
-  shopper_id: string | null;
+  created_at: string;
   updated_at: string;
 };
 

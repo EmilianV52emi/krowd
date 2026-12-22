@@ -58,6 +58,21 @@ export function useSetCategoryMode(eventId: string) {
   });
 }
 
+/** Host only: who buys this shopping list (null = the host). */
+export function useSetShopper(eventId: string) {
+  const onSettled = useInvalidate(eventId);
+  return useMutation({
+    mutationFn: async (v: { id: string; shopperId: string | null }) =>
+      unwrap(await supabase.from('potluck_items').update({ shopper_id: v.shopperId }).eq('id', v.id)),
+    onSettled,
+  });
+}
+
+/** The category's shopper as the server sees it: the picked one while they're going, else the host. */
+export function effectiveShopper(category: Pick<PotluckItem, 'shopper_id'>, hostId: string, goingIds: Set<string>) {
+  return category.shopper_id && goingIds.has(category.shopper_id) ? category.shopper_id : hostId;
+}
+
 /** Host or shopper: tick a shopping-list line as bought. Flips at once, the server confirms. */
 export function useSetPurchased(eventId: string) {
   const qc = useQueryClient();
@@ -94,9 +109,11 @@ export function useSetPersonal(eventId: string) {
 export function useAddContribution(eventId: string) {
   const onSettled = useInvalidate(eventId);
   return useMutation({
-    mutationFn: async (v: { itemId: string; body: string }) =>
+    mutationFn: async (v: { itemId: string; body: string; isPersonal?: boolean }) =>
       unwrap(
-        await supabase.from('potluck_contributions').insert({ item_id: v.itemId, event_id: eventId, body: v.body }),
+        await supabase
+          .from('potluck_contributions')
+          .insert({ item_id: v.itemId, event_id: eventId, body: v.body, is_personal: !!v.isPersonal }),
       ),
     onSettled,
   });
