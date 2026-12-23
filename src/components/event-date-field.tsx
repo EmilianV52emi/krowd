@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import { MonthGrid, PickerSheet } from '@/components/discover-filters';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Chip, FieldLabel, Icon, IconButton, Row } from '@/components/ui';
+import { TimeWheel } from '@/components/time-wheel';
+import { Button, Chip, FieldLabel, Icon, Row } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useLayout } from '@/hooks/use-layout';
 import { useTheme } from '@/hooks/use-theme';
 import { dayKey, fromKey, type DayRange } from '@/lib/dates';
-import { formatEventDate, formatTime, isMultiDay } from '@/lib/format';
+import { formatEventDate, isMultiDay } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 
 type Props = {
@@ -21,7 +22,6 @@ type Props = {
 };
 
 const QUICK_TIMES = ['20:00', '21:00', '22:00', '23:00'];
-const STEP_MIN = 30;
 
 const atTime = (day: Date, minutes: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(minutes / 60), minutes % 60);
 const minutesOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
@@ -100,44 +100,42 @@ export function EventDateField({ startsAt, endsAt, onChange, allowPast }: Props)
       </Pressable>
 
       <PickerSheet visible={open} title={t('eventForm.dateTime')} onClose={() => setOpen(false)} maxWidth={wide ? 760 : undefined}>
-        <ThemedText type="small" themeColor="textSecondary">
-          {t('calendar.hint')}
-        </ThemedText>
-        {wide ? (
-          // Computer: two months side by side, arrows on the first move both.
-          <Row style={{ alignItems: 'flex-start' }} gap={Spacing.four}>
-            <View style={{ flex: 1 }}>
-              <MonthGrid month={month} onMonth={setMonth} range={draft} onTap={tap} minKey={minKey} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <MonthGrid month={nextMonth} onMonth={(d) => setMonth(new Date(d.getFullYear(), d.getMonth() - 1, 1))} range={draft} onTap={tap} minKey={minKey} />
-            </View>
-          </Row>
-        ) : (
-          <MonthGrid month={month} onMonth={setMonth} range={draft} onTap={tap} minKey={minKey} />
-        )}
+        {/* Scrolls on a small phone (calendar + time wheel can be taller than the screen); Done stays below. */}
+        <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: Spacing.three }} showsVerticalScrollIndicator={false}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {t('calendar.hint')}
+          </ThemedText>
+          {wide ? (
+            // Computer: two months side by side, arrows on the first move both.
+            <Row style={{ alignItems: 'flex-start' }} gap={Spacing.four}>
+              <View style={{ flex: 1 }}>
+                <MonthGrid month={month} onMonth={setMonth} range={draft} onTap={tap} minKey={minKey} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <MonthGrid month={nextMonth} onMonth={(d) => setMonth(new Date(d.getFullYear(), d.getMonth() - 1, 1))} range={draft} onTap={tap} minKey={minKey} />
+              </View>
+            </Row>
+          ) : (
+            <MonthGrid month={month} onMonth={setMonth} range={draft} onTap={tap} minKey={minKey} />
+          )}
 
-        <View style={{ gap: Spacing.two }}>
-          <FieldLabel>{t('eventForm.startTime')}</FieldLabel>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <IconButton name="remove" label={t('eventForm.earlier')} outlined onPress={() => setMinutes((m) => (m - STEP_MIN + 1440) % 1440)} />
-            <ThemedText type="heading" style={{ fontVariant: ['tabular-nums'] }}>
-              {formatTime(draftStart)}
-            </ThemedText>
-            <IconButton name="add" label={t('eventForm.later')} outlined onPress={() => setMinutes((m) => (m + STEP_MIN) % 1440)} />
-          </Row>
-          <Row style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
-            {QUICK_TIMES.map((q) => {
-              const [h, m] = q.split(':').map(Number);
-              const value = h * 60 + m;
-              return <Chip key={q} label={q} selected={minutes === value} onPress={() => setMinutes(value)} />;
-            })}
-          </Row>
-        </View>
+          <View style={{ gap: Spacing.two }}>
+            <FieldLabel>{t('eventForm.startTime')}</FieldLabel>
+            {/* Scroll / flick / mouse-wheel, or tap a number; the chips below scroll it too. */}
+            <TimeWheel minutes={minutes} onChange={setMinutes} />
+            <Row style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+              {QUICK_TIMES.map((q) => {
+                const [h, m] = q.split(':').map(Number);
+                const value = h * 60 + m;
+                return <Chip key={q} label={q} selected={minutes === value} onPress={() => setMinutes(value)} />;
+              })}
+            </Row>
+          </View>
 
-        <ThemedText type="small" themeColor="textSecondary" style={{ textAlign: 'center' }}>
-          {formatEventDate(draftStart, draftEnd)}
-        </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary" style={{ textAlign: 'center' }}>
+            {formatEventDate(draftStart, draftEnd)}
+          </ThemedText>
+        </ScrollView>
         {/* A new event can't start in the past (today at an hour that's gone). */}
         <Button title={t('common.done')} disabled={!allowPast && draftStart.getTime() < openedAt} onPress={apply} />
       </PickerSheet>
