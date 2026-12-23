@@ -324,9 +324,11 @@ export default function SignInScreen() {
           contentContainerStyle={[
             styles.container,
             compact && { gap: Spacing.four },
-            { paddingBottom: Math.max(24, insets.bottom + Spacing.three) },
+            // Room under the button: with the keyboard (and AutoFill bar) up it can still scroll fully into view.
+            { paddingBottom: Math.max(48, insets.bottom + Spacing.five) },
           ]}
-          keyboardShouldPersistTaps="handled">
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag">
           {languageSwitch}
           {brand}
           {form}

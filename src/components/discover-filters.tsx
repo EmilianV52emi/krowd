@@ -22,12 +22,13 @@ function Sheet({ visible, title, onClose, children }: PropsWithChildren<{ visibl
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel={t('common.close')} />
-      <View style={[styles.dock, wide && styles.dockWide]} pointerEvents="box-none">
+      {/* On a phone the dock starts below the notch, so a tall sheet (the county list) never runs under it. */}
+      <View style={[styles.dock, wide ? styles.dockWide : { top: insets.top + Spacing.two }]} pointerEvents="box-none">
         <View
           style={[
             styles.sheet,
             wide ? styles.sheetWide : styles.sheetPhone,
-            { backgroundColor: theme.background, borderColor: theme.border },
+            { flexShrink: 1, backgroundColor: theme.background, borderColor: theme.border },
             !wide && { paddingBottom: Math.max(insets.bottom, Spacing.three) },
           ]}>
           <Row style={{ justifyContent: 'space-between' }}>
@@ -264,7 +265,7 @@ export function CountySheet({
 const makeStyles = () =>
   StyleSheet.create({
     scrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(7, 8, 15, 0.55)' },
-    dock: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
+    dock: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'flex-end' },
     dockWide: { top: 0, justifyContent: 'center' },
     sheet: { width: '100%', maxWidth: 440, gap: Spacing.three, padding: Spacing.four, borderWidth: 1 },
     sheetPhone: { borderTopLeftRadius: Radius.xl, borderTopRightRadius: Radius.xl, borderBottomWidth: 0, maxWidth: 560 },

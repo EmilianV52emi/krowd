@@ -20,12 +20,13 @@ export function Sheet({ visible, onClose, children }: PropsWithChildren<{ visibl
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={Platform.OS !== 'web'}>
+      {/* Top inset: a tall sheet stops below the notch / Dynamic Island instead of running under it. */}
+      <KeyboardAvoidingView style={{ flex: 1, paddingTop: insets.top }} behavior="padding" enabled={Platform.OS !== 'web'}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel={t('common.close')} />
         <View
           style={[
             styles.sheet,
-            { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Spacing.four + insets.bottom },
+            { flexShrink: 1, backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Spacing.four + insets.bottom },
           ]}>
           {children}
         </View>
