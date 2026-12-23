@@ -26,7 +26,7 @@
 
 export const SEASONAL_CHRISTMAS_ENABLED = true;
 /** Last day of the season, Bucharest time (inclusive). */
-export const SEASONAL_CHRISTMAS_UNTIL = '2027-01-05';
+export const SEASONAL_CHRISTMAS_UNTIL = '2027-01-07';
 
 /** The Christmas design ids (also registered in Designs while the season is on). */
 export const CHRISTMAS_DESIGN_IDS = ['christmas-cozy', 'christmas-pine'] as const;

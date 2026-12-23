@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 
 import { ChristmasDesigns } from '@/theme/christmas';
+import { getDefaultTheme } from '@/theme/default-theme';
 import { christmasActive, isChristmasDesign } from '@/theme/seasonal';
 
 // Designs the user can pick in Settings. The default, "Late Set": calm nightlife,
@@ -297,11 +298,19 @@ export const Designs = {
 } satisfies Record<string, Design>;
 
 export type DesignId = keyof typeof Designs;
-export const DEFAULT_DESIGN: DesignId = 'late-set';
 
 /** Whether a design can be picked / used today (the Christmas ones expire after New Year). */
 export const designAvailable = (id: string): id is DesignId =>
   id in Designs && (!isChristmasDesign(id) || christmasActive());
+
+/**
+ * The design when none was picked by hand: getDefaultTheme() (Christmas 1 Dec – 7 Jan, else
+ * Minimalist), or Minimalist if the Christmas designs are switched off (see theme/seasonal.ts).
+ */
+export function defaultDesign(now: Date = new Date()): DesignId {
+  const id = getDefaultTheme(now);
+  return designAvailable(id) ? id : 'minimalist';
+}
 
 /** The designs to offer in Settings, in order. */
 export const availableDesigns = () => (Object.keys(Designs) as DesignId[]).filter(designAvailable);
@@ -309,7 +318,7 @@ export const availableDesigns = () => (Object.keys(Designs) as DesignId[]).filte
 // The design in use, for sizes that live in style sheets (corners, outlines). Set by the
 // preferences provider before it re-renders; the app remounts its screens on a design change,
 // and style sheets built with useDesignStyles are rebuilt per design.
-let active: DesignId = DEFAULT_DESIGN;
+let active: DesignId = defaultDesign();
 export function setActiveDesign(id: DesignId) {
   active = id;
 }

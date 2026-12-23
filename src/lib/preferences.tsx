@@ -3,7 +3,7 @@ import '@/lib/local-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 import { Appearance, Platform } from 'react-native';
 
-import { DEFAULT_DESIGN, designAvailable, setActiveDesign, type DesignId } from '@/constants/theme';
+import { defaultDesign, designAvailable, setActiveDesign, type DesignId } from '@/constants/theme';
 
 // Per-device settings: light/dark, design and push. Kept in local storage like the language.
 
@@ -42,8 +42,9 @@ function readPrefs(): Prefs {
   const design = read(KEYS.design);
   return {
     appearance: appearance === 'light' || appearance === 'dark' ? appearance : 'system',
-    // A Christmas design saved before the season ended falls back to the default.
-    design: design && designAvailable(design) ? design : DEFAULT_DESIGN,
+    // Nothing picked by hand → the design for today's date. A Christmas design saved before the
+    // season ended falls back the same way.
+    design: design && designAvailable(design) ? design : defaultDesign(),
     push: read(KEYS.push) !== 'off',
     seasonalDecor: read(KEYS.seasonalDecor) !== 'off',
   };
@@ -79,7 +80,8 @@ export function PreferencesProvider({ children }: PropsWithChildren) {
   }, []);
 
   const setDesign = useCallback((design: DesignId) => {
-    write(KEYS.design, design === DEFAULT_DESIGN ? null : design);
+    // Always saved: the default changes with the date, a hand-picked design must not.
+    write(KEYS.design, design);
     setActiveDesign(design);
     setPrefs((p) => ({ ...p, design }));
   }, []);
