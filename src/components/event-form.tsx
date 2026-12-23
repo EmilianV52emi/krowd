@@ -134,6 +134,9 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
 
   return (
     <View style={{ gap: Spacing.four }}>
+      {/* Banner first, like Post event; optional, the party can be created without one. */}
+      <BannerField cover={cover} placePhoto={place?.isVenue ? (place.photoUrl ?? null) : null} title={title} onChange={setCover} />
+
       <TextField label={t('eventForm.name')} placeholder={t('eventForm.namePlaceholder')} value={title} onChangeText={setTitle} maxLength={80} />
 
       <View style={{ gap: Spacing.two }}>
@@ -154,9 +157,6 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
       <DateTimeField label={t('eventForm.starts')} value={startsAt} onChange={setStartsAt} minimumDate={initial ? undefined : now} />
       <EndDateField startsAt={startsAt} endsAt={endsAt} onChange={setEndsAt} />
       <PlaceField label={t('eventForm.where')} value={place} onChange={pickPlace} placeholder={t('eventForm.wherePlaceholder')} />
-
-      <BannerField cover={cover} placePhoto={place?.isVenue ? (place.photoUrl ?? null) : null} title={title} onChange={setCover} />
-
 
       <View style={{ gap: Spacing.two }}>
         <FieldLabel>{t('eventForm.who')}</FieldLabel>
