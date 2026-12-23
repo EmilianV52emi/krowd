@@ -2,11 +2,10 @@ import { useState } from 'react';
 import { Switch, View } from 'react-native';
 
 import { BannerField } from '@/components/banner-field';
-import { CountyField } from '@/components/county-field';
-import { CurrencyPicker } from '@/components/currency-picker';
 import { DateTimeField } from '@/components/date-time-field';
 import { PlaceField } from '@/components/place-field';
 import { ThemedText } from '@/components/themed-text';
+import { parsePrice, TicketPriceField } from '@/components/ticket-price-field';
 import { Button, Chip, ErrorText, FieldLabel, Row, Section, Segmented, TextField } from '@/components/ui';
 import { countyAt } from '@/constants/counties';
 import { Spacing } from '@/constants/theme';
@@ -33,13 +32,6 @@ function nextSaturdayEvening() {
   d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));
   d.setHours(21, 0, 0, 0);
   return d;
-}
-
-/** "" → free, "50" / "49,90" → number, anything else → NaN. */
-function parsePrice(s: string) {
-  const v = s.trim().replace(',', '.');
-  if (!v) return null;
-  return /^\d{1,6}(\.\d{1,2})?$/.test(v) ? Number(v) : NaN;
 }
 
 type Props = {
@@ -73,8 +65,11 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
       : null,
   );
   const [cover, setCover] = useState<string | null>(initial?.cover_url ?? null);
+  // Free unless "Paid ticket" is turned on.
+  const [paid, setPaid] = useState(initial?.ticket_price != null && Number(initial.ticket_price) > 0);
   const [price, setPrice] = useState(initial?.ticket_price != null ? String(initial.ticket_price) : '');
   const [currency, setCurrency] = useState<Currency>(() => initial?.currency ?? preferredCurrency());
+  // Not asked: worked out from the place (Mamaia, Costinești… → Constanța) so Discover can show the whole county.
   const [county, setCounty] = useState<string | null>(
     () => initial?.county ?? (initial?.lat != null && initial.lng != null ? (countyAt(initial.lat, initial.lng)?.name ?? null) : null),
   );
@@ -89,8 +84,9 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
 
   const isPublic = visibility === 'public';
   const themeIdeas = t('eventForm.themeIdeas').split('|');
-  const ticketPrice = parsePrice(price);
-  const priceInvalid = Number.isNaN(ticketPrice);
+  const ticketPrice = paid ? parsePrice(price) : null;
+  // A paid ticket needs a valid price; off means free.
+  const priceInvalid = paid && (ticketPrice == null || Number.isNaN(ticketPrice));
 
   const pickPlace = (p: Place) => {
     setPlace(p);
@@ -157,23 +153,14 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
 
       <BannerField cover={cover} placePhoto={place?.isVenue ? (place.photoUrl ?? null) : null} title={title} onChange={setCover} />
 
-      <Row style={{ alignItems: 'flex-start' }}>
-        <View style={{ flex: 1 }}>
-          <TextField
-            label={t('eventForm.price')}
-            placeholder={t('eventForm.pricePlaceholder')}
-            keyboardType="decimal-pad"
-            value={price}
-            onChangeText={setPrice}
-            maxLength={9}
-            error={priceInvalid ? t('eventForm.priceInvalid') : null}
-          />
-        </View>
-        <View style={{ gap: Spacing.two }}>
-          <FieldLabel>{t('currency.label')}</FieldLabel>
-          <CurrencyPicker value={currency} onChange={setCurrency} />
-        </View>
-      </Row>
+      <TicketPriceField
+        paid={paid}
+        onPaidChange={setPaid}
+        price={price}
+        onPriceChange={setPrice}
+        currency={currency}
+        onCurrencyChange={setCurrency}
+      />
 
       <View style={{ gap: Spacing.two }}>
         <FieldLabel>{t('eventForm.who')}</FieldLabel>
@@ -199,7 +186,6 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
             onChangeText={setArea}
             maxLength={80}
           />
-          <CountyField value={county} onChange={setCounty} />
           <View style={{ gap: Spacing.two }}>
             <FieldLabel>{t('eventForm.capacity')}</FieldLabel>
             <Row style={{ flexWrap: 'wrap' }}>

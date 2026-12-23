@@ -2,12 +2,11 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { BannerField } from '@/components/banner-field';
-import { CountyField } from '@/components/county-field';
-import { CurrencyPicker } from '@/components/currency-picker';
 import { DateTimeField } from '@/components/date-time-field';
 import { PlaceField } from '@/components/place-field';
 import { ThemedText } from '@/components/themed-text';
-import { Button, ErrorText, FieldLabel, Row, TextField } from '@/components/ui';
+import { parsePrice, TicketPriceField } from '@/components/ticket-price-field';
+import { Button, ErrorText, Row, TextField } from '@/components/ui';
 import { VerifiedBadge } from '@/components/verified-badge';
 import { countyAt } from '@/constants/counties';
 import { Spacing } from '@/constants/theme';
@@ -22,13 +21,6 @@ function nextSaturdayEvening() {
   d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));
   d.setHours(22, 0, 0, 0);
   return d;
-}
-
-/** "" → free, "60" / "59,90" → number, anything else → NaN. */
-function parsePrice(s: string) {
-  const v = s.trim().replace(',', '.');
-  if (!v) return null;
-  return /^\d{1,6}(\.\d{1,2})?$/.test(v) ? Number(v) : NaN;
 }
 
 type Props = {
@@ -64,9 +56,12 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
       : null,
   );
   const [cover, setCover] = useState<string | null>(initial?.cover_url ?? null);
+  // Free unless "Paid ticket" is turned on.
+  const [paid, setPaid] = useState(initial?.ticket_price != null && Number(initial.ticket_price) > 0);
   const [price, setPrice] = useState(initial?.ticket_price != null ? String(initial.ticket_price) : '');
   const [ticketUrl, setTicketUrl] = useState(initial?.ticket_url ?? '');
   const [currency, setCurrency] = useState<Currency>(() => initial?.currency ?? preferredCurrency());
+  // Not asked: worked out from the place (Mamaia, Costinești… → Constanța) so Discover can show the whole county.
   const [county, setCounty] = useState<string | null>(
     () => initial?.county ?? (initial?.lat != null && initial.lng != null ? (countyAt(initial.lat, initial.lng)?.name ?? null) : null),
   );
@@ -78,8 +73,9 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
     if (c) setCounty(c.name);
   };
 
-  const ticketPrice = parsePrice(price);
-  const priceInvalid = Number.isNaN(ticketPrice);
+  const ticketPrice = paid ? parsePrice(price) : null;
+  // A paid ticket needs a valid price; off means free.
+  const priceInvalid = paid && (ticketPrice == null || Number.isNaN(ticketPrice));
   const link = ticketUrl.trim();
   const linkInvalid = !!link && !isTicketUrl(link);
 
@@ -125,7 +121,6 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
       <TextField label={t('eventForm.name')} placeholder={t('eventForm.namePlaceholder')} value={title} onChangeText={setTitle} maxLength={80} />
       <DateTimeField label={t('eventForm.starts')} value={startsAt} onChange={setStartsAt} minimumDate={initial ? undefined : now} />
       <PlaceField label={t('eventForm.where')} value={place} onChange={pickPlace} placeholder={t('eventForm.wherePlaceholder')} />
-      <CountyField value={county} onChange={setCounty} />
 
       <TextField
         label={t('eventForm.details')}
@@ -136,23 +131,14 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
         maxLength={1000}
       />
 
-      <Row style={{ alignItems: 'flex-start' }}>
-        <View style={{ flex: 1 }}>
-          <TextField
-            label={t('eventForm.price')}
-            placeholder={t('official.pricePlaceholder')}
-            keyboardType="decimal-pad"
-            value={price}
-            onChangeText={setPrice}
-            maxLength={9}
-            error={priceInvalid ? t('eventForm.priceInvalid') : null}
-          />
-        </View>
-        <View style={{ gap: Spacing.two }}>
-          <FieldLabel>{t('currency.label')}</FieldLabel>
-          <CurrencyPicker value={currency} onChange={setCurrency} />
-        </View>
-      </Row>
+      <TicketPriceField
+        paid={paid}
+        onPaidChange={setPaid}
+        price={price}
+        onPriceChange={setPrice}
+        currency={currency}
+        onCurrencyChange={setCurrency}
+      />
 
       <View style={{ gap: Spacing.one }}>
         <TextField
