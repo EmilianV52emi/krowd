@@ -7,7 +7,7 @@ import { Avatar, Badge, Icon, Row } from '@/components/ui';
 import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme, useThemeFonts } from '@/hooks/use-theme';
-import { formatDistance, formatTime, ticketDate } from '@/lib/format';
+import { formatDateRange, formatDistance, formatTime, isMultiDay, ticketDate } from '@/lib/format';
 import { useT, type TKey } from '@/lib/i18n';
 import type { OutingCard, PartyEvent, Profile, RsvpStatus } from '@/lib/types';
 
@@ -148,7 +148,12 @@ export function EventCard({
       startsAt={event.starts_at}
       title={event.title}
       subtitle={event.theme ? t('card.theme', { theme: event.theme }) : hostName ? t('card.from', { name: hostName }) : null}
-      meta={[formatTime(event.starts_at), event.place_name ?? event.area].filter(Boolean).join(' · ')}
+      meta={[
+        event.ends_at && isMultiDay(event.starts_at, event.ends_at) ? formatDateRange(event.starts_at, event.ends_at) : formatTime(event.starts_at),
+        event.place_name ?? event.area,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
       badge={badge}
       onPress={() => router.push(`/event/${event.id}`)}
       canceled={!!event.canceled_at}

@@ -53,6 +53,31 @@ export function ticketLine(iso: string | Date) {
   return `${weekday} · ${day} ${month} · ${formatTime(iso)}`;
 }
 
+/**
+ * A festival / weekend rather than a night: a later calendar day and more than 12 hours long
+ * (a party from 22:00 to 04:00 stays a one-night event).
+ */
+export function isMultiDay(starts: string | Date, ends: string | Date | null | undefined) {
+  if (!ends) return false;
+  const a = new Date(starts);
+  const b = new Date(ends);
+  return a.toDateString() !== b.toDateString() && b.getTime() - a.getTime() > 12 * 3600_000;
+}
+
+/** "3–5 aug.", "30 iul. – 2 aug." (in English "3–5 Aug"). */
+export function formatDateRange(starts: string | Date, ends: string | Date) {
+  const a = new Date(starts);
+  const b = new Date(ends);
+  const month = (d: Date) => fmt({ month: 'short' }).format(d);
+  if (a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear()) return `${a.getDate()}–${b.getDate()} ${month(b)}`;
+  return `${a.getDate()} ${month(a)} – ${b.getDate()} ${month(b)}`;
+}
+
+/** The event's when-line: the date range for a multi-day event, else "VIN · 17 OCT · 22:00". */
+export function eventWhenLine(starts: string | Date, ends?: string | Date | null) {
+  return ends && isMultiDay(starts, ends) ? formatDateRange(starts, ends) : ticketLine(starts);
+}
+
 export function timeAgo(iso: string) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
   if (s < 60) return translate(currentLang(), 'ago.now');

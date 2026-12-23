@@ -97,6 +97,7 @@ export type RecommendedEvent = Pick<
   | 'id'
   | 'title'
   | 'starts_at'
+  | 'ends_at'
   | 'place_name'
   | 'area'
   | 'county'
@@ -130,6 +131,8 @@ export type DiscoverEvent = {
   ticket_price: number | null;
   county?: string | null;
   currency?: Currency;
+  /** Multi-day events only. */
+  ends_at?: string | null;
 };
 
 export type PublicEventPreview = Omit<DiscoverEvent, 'distance_m' | 'joined'> & { description: string | null };

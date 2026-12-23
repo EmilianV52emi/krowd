@@ -14,7 +14,7 @@ import type { SharedPost } from '@/features/share';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme, useThemeFonts } from '@/hooks/use-theme';
 import type { Currency } from '@/lib/currency';
-import { feedWhen, formatDistance, formatPrice, ticketDate } from '@/lib/format';
+import { feedWhen, formatDateRange, formatDistance, formatPrice, isMultiDay, ticketDate } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { DiscoverEvent, OutingCard } from '@/lib/types';
 
@@ -45,6 +45,8 @@ type PostProps = {
   count: number;
   /** Parties only; outings have no ticket. */
   price?: number | null;
+  /** Multi-day events show their date range instead of the start time. */
+  endsAt?: string | null;
   currency?: Currency;
   /** Spots left / full / going — the first thing under the author's name. */
   status?: { label: string; color: ThemeColor };
@@ -58,7 +60,7 @@ type PostProps = {
  * One Discover post, Instagram-style. The header carries everything that tells posts apart —
  * who, what (party / venue / "Who's in?"), spots left, where — then the banner with who/when/price.
  */
-export function FeedPost({ path, banner, title, subtitle, authorName, authorAvatar, placeLine, startsAt, count, price, currency, status, post, venueName }: PostProps) {
+export function FeedPost({ path, banner, title, subtitle, authorName, authorAvatar, placeLine, startsAt, endsAt, count, price, currency, status, post, venueName }: PostProps) {
   const styles = useDesignStyles(makeStyles);
   const t = useT();
   const theme = useTheme();
@@ -159,7 +161,7 @@ export function FeedPost({ path, banner, title, subtitle, authorName, authorAvat
           </View>
           <View style={styles.pill}>
             <ThemedText type="mono" style={styles.pillText}>
-              {feedWhen(startsAt)}
+              {endsAt && isMultiDay(startsAt, endsAt) ? formatDateRange(startsAt, endsAt) : feedWhen(startsAt)}
               {price !== undefined ? ` · ${formatPrice(price, currency)}` : ''}
             </ThemedText>
           </View>
@@ -193,6 +195,7 @@ export function PartyPost({ event }: { event: DiscoverEvent }) {
         .filter(Boolean)
         .join(' · ')}
       startsAt={event.starts_at}
+      endsAt={event.ends_at}
       count={event.going_count}
       price={event.ticket_price}
       currency={event.currency}

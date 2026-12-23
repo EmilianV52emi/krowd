@@ -12,7 +12,7 @@ import { useRecommendedEvents } from '@/features/events';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme } from '@/hooks/use-theme';
 import type { Currency } from '@/lib/currency';
-import { formatPrice, ticketLine } from '@/lib/format';
+import { eventWhenLine, formatPrice } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { isTicketUrl, openTicketUrl } from '@/lib/tickets';
 import type { RecommendedEvent } from '@/lib/types';
@@ -86,7 +86,7 @@ function PosterCard({ event: e }: { event: RecommendedEvent }) {
           {e.title}
         </ThemedText>
         <ThemedText type="label" themeColor="primary" numberOfLines={1}>
-          {ticketLine(e.starts_at)}
+          {eventWhenLine(e.starts_at, e.ends_at)}
         </ThemedText>
         {e.place_name || e.area ? (
           <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>

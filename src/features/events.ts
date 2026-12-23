@@ -10,6 +10,14 @@ export type MyEvent = { status: RsvpStatus; event: PartyEvent };
 
 /** A party leaves Home for the Archive this long after it starts. */
 export const ARCHIVE_AFTER_MS = 3 * 3600_000;
+/** How far back to look for multi-day events (festivals) that are still on. */
+const MULTI_DAY_LOOKBACK_MS = 14 * 24 * 3600_000;
+
+/** Still listed: 3 hours past the start, or until the end of a multi-day event, whichever is later. */
+export function stillOn(e: Pick<PartyEvent, 'starts_at' | 'ends_at'>, now = Date.now()) {
+  const start = new Date(e.starts_at).getTime();
+  return Math.max(start + ARCHIVE_AFTER_MS, e.ends_at ? new Date(e.ends_at).getTime() : start) > now;
+}
 
 /** Every upcoming (or started less than 3 hours ago) event I'm on the guest list of, including ones I host. */
 export function useMyEvents() {
@@ -20,7 +28,8 @@ export function useMyEvents() {
     // Re-check now and then so a party slips into the Archive without a manual refresh.
     refetchInterval: 5 * 60_000,
     queryFn: async () => {
-      const since = new Date(Date.now() - ARCHIVE_AFTER_MS).toISOString();
+      // Looks back two weeks so a festival that started days ago stays on Home until it ends.
+      const since = new Date(Date.now() - MULTI_DAY_LOOKBACK_MS).toISOString();
       const rows = unwrap(
         await supabase
           .from('event_guests')
@@ -28,7 +37,7 @@ export function useMyEvents() {
           .eq('user_id', userId!)
           .gte('event.starts_at', since),
       ) as unknown as MyEvent[];
-      return rows.sort((a, b) => a.event.starts_at.localeCompare(b.event.starts_at));
+      return rows.filter((r) => stillOn(r.event)).sort((a, b) => a.event.starts_at.localeCompare(b.event.starts_at));
     },
   });
 }
@@ -51,7 +60,8 @@ export function useArchivedEvents() {
           .order('starts_at', { referencedTable: 'events', ascending: false })
           .limit(100),
       ) as unknown as MyEvent[];
-      return rows.sort((a, b) => b.event.starts_at.localeCompare(a.event.starts_at));
+      // A multi-day event that's still on stays on Home, not here.
+      return rows.filter((r) => !stillOn(r.event)).sort((a, b) => b.event.starts_at.localeCompare(a.event.starts_at));
     },
   });
 }
@@ -76,11 +86,11 @@ export function useRecommendedEvents() {
     enabled: !!userId,
     staleTime: 5 * 60_000,
     queryFn: async () => {
-      const since = new Date(Date.now() - ARCHIVE_AFTER_MS).toISOString();
+      const since = new Date(Date.now() - MULTI_DAY_LOOKBACK_MS).toISOString();
       const { data, error } = await supabase
         .from('events')
         .select(
-          'id, title, starts_at, place_name, area, county, cover_url, place_photo_url, ticket_price, currency, ticket_url, is_featured, host:profiles!events_host_id_fkey(id, display_name, is_verified_organizer)',
+          'id, title, starts_at, ends_at, place_name, area, county, cover_url, place_photo_url, ticket_price, currency, ticket_url, is_featured, host:profiles!events_host_id_fkey(id, display_name, is_verified_organizer)',
         )
         .eq('visibility', 'public')
         .is('canceled_at', null)
@@ -88,13 +98,14 @@ export function useRecommendedEvents() {
         .gte('starts_at', since)
         .order('is_featured', { ascending: false })
         .order('starts_at', { ascending: true })
-        .limit(12);
+        .limit(24);
       // Before 20261225000001_verified_organizers.sql runs, Home simply has no Recommended rail.
       if (error && (isMissingColumn(error, 'is_featured') || isMissingColumn(error, 'event_kind') || isMissingColumn(error, 'ticket_url'))) {
         console.warn('[events] Recommended needs supabase/migrations/20261225000001_verified_organizers.sql', error);
         return [];
       }
-      return unwrap({ data, error }) as unknown as RecommendedEvent[];
+      // Upcoming, or a multi-day event that's still on.
+      return (unwrap({ data, error }) as unknown as RecommendedEvent[]).filter((e) => stillOn(e)).slice(0, 12);
     },
   });
 }

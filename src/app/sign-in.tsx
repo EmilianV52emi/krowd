@@ -34,6 +34,9 @@ export default function SignInScreen() {
   const [step, setStep] = useState<Step>('signIn');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  // Sign-up only: typed twice so a typo doesn't lock the new account out.
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const mismatch = !!confirmPassword && confirmPassword !== password;
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +70,7 @@ export default function SignInScreen() {
   const signUp = () =>
     run(async () => {
       if (password.length < MIN_PASSWORD) return setError(t('settings.passwordRule'));
+      if (password !== confirmPassword) return setError(t('signIn.passwordsDontMatch'));
       const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
         password,
@@ -238,16 +242,23 @@ export default function SignInScreen() {
               autoComplete="new-password"
               value={password}
               onChangeText={setPassword}
-              onSubmitEditing={signUp}
             />
             <ThemedText type="small" themeColor="textSecondary" style={{ marginTop: -Spacing.two }}>
               {t('settings.passwordRule')}
             </ThemedText>
+            <PasswordField
+              label={t('signIn.confirmPassword')}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              onSubmitEditing={signUp}
+              error={mismatch ? t('signIn.passwordsDontMatch') : null}
+            />
             {error ? <ErrorText message={error} /> : null}
             <Button
               title={t('signIn.createAccount')}
               loading={busy}
-              disabled={!validEmail || password.length < MIN_PASSWORD}
+              disabled={!validEmail || password.length < MIN_PASSWORD || confirmPassword !== password}
               onPress={signUp}
             />
             {switcher(t('signIn.haveAccount'), t('signIn.signIn'), 'signIn')}

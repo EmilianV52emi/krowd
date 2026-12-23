@@ -31,7 +31,7 @@ import { useProfile, useReport } from '@/features/friends';
 import { usePhotoCredit } from '@/features/venues';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme } from '@/hooks/use-theme';
-import { formatPrice, formatWhen, ticketLine } from '@/lib/format';
+import { eventWhenLine, formatPrice, formatWhen } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { openDirections } from '@/lib/maps';
 import { isTicketUrl, openTicketUrl } from '@/lib/tickets';
@@ -85,7 +85,7 @@ function PublicPreview({ id }: { id: string }) {
       {p.banner_url ? <Banner uri={p.banner_url} /> : null}
       <View style={{ gap: Spacing.three }}>
         <ThemedText type="label" themeColor="primary">
-          {ticketLine(p.starts_at)} · {formatPrice(p.ticket_price, p.currency)}
+          {eventWhenLine(p.starts_at, p.ends_at)} · {formatPrice(p.ticket_price, p.currency)}
         </ThemedText>
         <ThemedText type="display">{p.title}</ThemedText>
         <Row>
@@ -300,7 +300,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
             {e.cover_url || e.place_photo_url ? <Banner uri={(e.cover_url ?? e.place_photo_url)!} /> : null}
             <View style={{ gap: Spacing.three }}>
               <ThemedText type="label" themeColor="primary">
-                {ticketLine(e.starts_at)}
+                {eventWhenLine(e.starts_at, e.ends_at)}
                 {official
                   ? ` · ${ticketPriceLabel(e.ticket_price, t, e.currency)}`
                   : e.ticket_price != null

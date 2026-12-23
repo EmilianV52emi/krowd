@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { BannerField } from '@/components/banner-field';
 import { DateTimeField } from '@/components/date-time-field';
+import { EndDateField, endInvalid } from '@/components/end-date-field';
 import { PlaceField } from '@/components/place-field';
 import { ThemedText } from '@/components/themed-text';
 import { parsePrice, TicketPriceField } from '@/components/ticket-price-field';
@@ -40,6 +41,8 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
   const [title, setTitle] = useState(initial?.title ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [startsAt, setStartsAt] = useState(() => (initial ? new Date(initial.starts_at) : nextSaturdayEvening()));
+  // Multi-day (festivals, weekends): an end date only when the switch is on.
+  const [endsAt, setEndsAt] = useState<Date | null>(() => (initial?.ends_at ? new Date(initial.ends_at) : null));
   const [now] = useState(() => new Date());
   const [place, setPlace] = useState<Place | null>(
     initial?.lat != null && initial.lng != null
@@ -85,7 +88,7 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
       theme: null,
       description: description.trim() || null,
       starts_at: startsAt.toISOString(),
-      ends_at: initial?.ends_at && new Date(initial.ends_at) > startsAt ? initial.ends_at : null,
+      ends_at: endsAt ? endsAt.toISOString() : null,
       place_name: place?.name ?? null,
       address: place?.address ?? null,
       google_place_id: place?.placeId ?? null,
@@ -120,6 +123,7 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
 
       <TextField label={t('eventForm.name')} placeholder={t('eventForm.namePlaceholder')} value={title} onChangeText={setTitle} maxLength={80} />
       <DateTimeField label={t('eventForm.starts')} value={startsAt} onChange={setStartsAt} minimumDate={initial ? undefined : now} />
+      <EndDateField startsAt={startsAt} endsAt={endsAt} onChange={setEndsAt} />
       <PlaceField label={t('eventForm.where')} value={place} onChange={pickPlace} placeholder={t('eventForm.wherePlaceholder')} />
 
       <TextField
@@ -159,7 +163,7 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
 
       {!place ? <ErrorText message={t('official.needPlace')} /> : null}
       {error ? <ErrorText message={error} /> : null}
-      <Button title={submitLabel} loading={busy} disabled={!title.trim() || !place || priceInvalid || linkInvalid} onPress={submit} />
+      <Button title={submitLabel} loading={busy} disabled={!title.trim() || !place || priceInvalid || linkInvalid || endInvalid(startsAt, endsAt)} onPress={submit} />
     </View>
   );
 }
