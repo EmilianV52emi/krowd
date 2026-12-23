@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Switch, View } from 'react-native';
 
 import { BannerField } from '@/components/banner-field';
-import { DateTimeField } from '@/components/date-time-field';
-import { EndDateField, endInvalid } from '@/components/end-date-field';
+import { EventDateField } from '@/components/event-date-field';
 import { PlaceField } from '@/components/place-field';
 import { ThemedText } from '@/components/themed-text';
 import { parsePrice, TicketPriceField } from '@/components/ticket-price-field';
@@ -50,9 +49,8 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
   const [partyTheme, setPartyTheme] = useState(initial?.theme ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [startsAt, setStartsAt] = useState(() => (initial ? new Date(initial.starts_at) : nextSaturdayEvening()));
-  // Multi-day (festivals, weekends): an end date only when the switch is on.
+  // Multi-day (festivals, weekends): the end comes from the calendar's range; one day = no end.
   const [endsAt, setEndsAt] = useState<Date | null>(() => (initial?.ends_at ? new Date(initial.ends_at) : null));
-  const [now] = useState(() => new Date());
   const [place, setPlace] = useState<Place | null>(
     initial?.lat != null && initial.lng != null
       ? {
@@ -154,8 +152,15 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
         </Row>
       </View>
 
-      <DateTimeField label={t('eventForm.starts')} value={startsAt} onChange={setStartsAt} minimumDate={initial ? undefined : now} />
-      <EndDateField startsAt={startsAt} endsAt={endsAt} onChange={setEndsAt} />
+      <EventDateField
+        startsAt={startsAt}
+        endsAt={endsAt}
+        allowPast={!!initial}
+        onChange={(v) => {
+          setStartsAt(v.startsAt);
+          setEndsAt(v.endsAt);
+        }}
+      />
       <PlaceField label={t('eventForm.where')} value={place} onChange={pickPlace} placeholder={t('eventForm.wherePlaceholder')} />
 
       <View style={{ gap: Spacing.two }}>
@@ -300,7 +305,7 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
 
       {isPublic && !place ? <ErrorText message={t('eventForm.needPlace')} /> : null}
       {error ? <ErrorText message={error} /> : null}
-      <Button title={submitLabel} loading={busy} disabled={!title.trim() || (isPublic && !place) || priceInvalid || endInvalid(startsAt, endsAt)} onPress={submit} />
+      <Button title={submitLabel} loading={busy} disabled={!title.trim() || (isPublic && !place) || priceInvalid} onPress={submit} />
     </View>
   );
 }

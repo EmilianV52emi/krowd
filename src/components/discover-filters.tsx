@@ -12,8 +12,14 @@ import { useTheme } from '@/hooks/use-theme';
 import { dayKey, fromKey, type DayRange } from '@/lib/dates';
 import { localeTag, useT } from '@/lib/i18n';
 
-/** Bottom sheet on a phone, a centred card on a computer. */
-function Sheet({ visible, title, onClose, children }: PropsWithChildren<{ visible: boolean; title: string; onClose: () => void }>) {
+/** Bottom sheet on a phone, a centred card on a computer (`maxWidth` widens the card, e.g. two months). */
+function Sheet({
+  visible,
+  title,
+  onClose,
+  maxWidth,
+  children,
+}: PropsWithChildren<{ visible: boolean; title: string; onClose: () => void; maxWidth?: number }>) {
   const styles = useDesignStyles(makeStyles);
   const t = useT();
   const theme = useTheme();
@@ -29,6 +35,7 @@ function Sheet({ visible, title, onClose, children }: PropsWithChildren<{ visibl
             styles.sheet,
             wide ? styles.sheetWide : styles.sheetPhone,
             { flexShrink: 1, backgroundColor: theme.background, borderColor: theme.border },
+            wide && maxWidth ? { maxWidth } : null,
             !wide && { paddingBottom: Math.max(insets.bottom, Spacing.three) },
           ]}>
           <Row style={{ justifyContent: 'space-between' }}>
@@ -96,23 +103,27 @@ export function CalendarSheet({
   );
 }
 
-function MonthGrid({
+/** One month, Monday first. Days before `minKey` (default: today) are off. Also used by the event date picker. */
+export function MonthGrid({
   month,
   onMonth,
   range,
   onTap,
+  minKey,
 }: {
   month: Date;
   onMonth: (d: Date) => void;
   range: DayRange | null;
   onTap: (key: string) => void;
+  minKey?: string;
 }) {
   const styles = useDesignStyles(makeStyles);
   const t = useT();
   const theme = useTheme();
   const today = dayKey(new Date());
-  const thisMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  const canGoBack = month > thisMonth;
+  const first = minKey ?? today;
+  const firstMonth = new Date(fromKey(first).getFullYear(), fromKey(first).getMonth(), 1);
+  const canGoBack = month > firstMonth;
 
   const title = new Intl.DateTimeFormat(localeTag(), { month: 'long', year: 'numeric' }).format(month);
   // Monday-first week; weekday names from a known Monday.
@@ -157,7 +168,7 @@ function MonthGrid({
           {cells.slice(row * 7, row * 7 + 7).map((d, i) => {
             if (!d) return <View key={i} style={styles.cell} />;
             const key = dayKey(d);
-            const past = key < today;
+            const past = key < first;
             const edge = !!range && (key === range.from || key === range.to);
             const inside = !!range && key > range.from && key < range.to;
             return (
@@ -276,3 +287,6 @@ const makeStyles = () =>
     day: { width: 40, height: 40, borderRadius: Math.min(Radius.pill, 20), alignItems: 'center', justifyContent: 'center' },
     countyRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: 46, paddingHorizontal: Spacing.two, borderRadius: Radius.md },
   });
+
+/** The sheet the date pickers sit in (bottom sheet on a phone, card on a computer). */
+export { Sheet as PickerSheet };

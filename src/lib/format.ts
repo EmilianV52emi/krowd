@@ -73,6 +73,18 @@ export function formatDateRange(starts: string | Date, ends: string | Date) {
   return `${a.getDate()} ${month(a)} – ${b.getDate()} ${month(b)}`;
 }
 
+/** The date field: "19 ian. 2027 · 22:00", or "19–22 ian. 2027 · 22:00" / "30 ian. – 2 feb. 2027 · 22:00". */
+export function formatEventDate(starts: Date, ends: Date | null) {
+  const day = (d: Date, withYear: boolean) =>
+    fmt({ day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) }).format(d);
+  const time = formatTime(starts);
+  if (!ends || !isMultiDay(starts, ends)) return `${day(starts, true)} · ${time}`;
+  const sameYear = starts.getFullYear() === ends.getFullYear();
+  const sameMonth = sameYear && starts.getMonth() === ends.getMonth();
+  if (sameMonth) return `${starts.getDate()}–${day(ends, true)} · ${time}`;
+  return `${day(starts, !sameYear)} – ${day(ends, true)} · ${time}`;
+}
+
 /** The event's when-line: the date range for a multi-day event, else "VIN · 17 OCT · 22:00". */
 export function eventWhenLine(starts: string | Date, ends?: string | Date | null) {
   return ends && isMultiDay(starts, ends) ? formatDateRange(starts, ends) : ticketLine(starts);
