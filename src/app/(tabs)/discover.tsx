@@ -13,11 +13,11 @@ import { useTheme } from '@/hooks/use-theme';
 import { inRange, rangeLabel, sameRange, todayRange, weekendRange, type DayRange } from '@/lib/dates';
 import { distanceM } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { readCounty, saveCounty } from '@/lib/county-pref';
 import { useCurrentLocation } from '@/lib/location';
 import type { DiscoverEvent, OutingCard } from '@/lib/types';
 import { useMe } from '@/providers/auth-provider';
 
-const COUNTY_KEY = 'pypa.county';
 // The server answers within 50 km of a point; a county's circle is clamped to that.
 const MAX_RADIUS = 50_000;
 
@@ -33,23 +33,6 @@ function searchText(p: Post) {
       ? [p.event.title, p.event.theme, p.event.venue_name, p.event.area, p.event.county, p.event.host_name]
       : [p.outing.venue_name, p.outing.city, p.outing.address, p.outing.author_name, p.outing.author_username, p.outing.message];
   return fold(parts.filter(Boolean).join(' '));
-}
-
-function readCounty() {
-  try {
-    return countyById(localStorage.getItem(COUNTY_KEY));
-  } catch {
-    return null;
-  }
-}
-
-function saveCounty(c: County | null) {
-  try {
-    if (c) localStorage.setItem(COUNTY_KEY, c.id);
-    else localStorage.removeItem(COUNTY_KEY);
-  } catch {
-    // best-effort; the pick still applies until the app closes
-  }
 }
 
 /**

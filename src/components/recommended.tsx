@@ -1,21 +1,26 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, Row, Section } from '@/components/ui';
+import { countyAt, COUNTIES } from '@/constants/counties';
 import { BANNER_FALLBACK } from '@/constants/images';
 import { Gutter, Radius, Spacing } from '@/constants/theme';
 import { useRecommendedEvents } from '@/features/events';
+import { countyFromCity, rankRecommended } from '@/features/recommended-order';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme } from '@/hooks/use-theme';
 import type { Currency } from '@/lib/currency';
 import { eventWhenLine, formatPrice } from '@/lib/format';
+import { readCounty } from '@/lib/county-pref';
 import { useT } from '@/lib/i18n';
+import { useCurrentLocation } from '@/lib/location';
 import { isTicketUrl, openTicketUrl } from '@/lib/tickets';
 import type { RecommendedEvent } from '@/lib/types';
+import { useMe } from '@/providers/auth-provider';
 
 // Text on photos: cream on a solid midnight pill (same as the feed posts).
 const CREAM = '#F1E9DA';
@@ -27,11 +32,26 @@ export function ticketPriceLabel(price: number | null | undefined, t: ReturnType
   return price == null || Number(price) === 0 ? formatPrice(price) : t('official.from', { price: formatPrice(price, currency) });
 }
 
-/** Home: official events from verified organizers, as a row of posters. Renders nothing when there are none. */
+const COUNTY_NAMES = COUNTIES.map((c) => c.name);
+const countyNameAt = (lat: number, lng: number) => countyAt(lat, lng)?.name ?? null;
+
+/**
+ * Home: official events from verified organizers, as a row of posters — the user's county first,
+ * featured events from elsewhere as a nationwide fallback. Renders nothing when there are none.
+ * Never waits for GPS: it shows straight away and reorders when the location arrives.
+ */
 export function RecommendedRail() {
   const t = useT();
+  const me = useMe();
   const events = useRecommendedEvents();
-  if (!events.data?.length) return null;
+  // Only an existing "yes" or a recent fix: no prompt from Home.
+  const location = useCurrentLocation(true);
+  const userCounty =
+    (location.coords ? countyNameAt(location.coords.lat, location.coords.lng) : null) ??
+    readCounty()?.name ??
+    countyFromCity(me.home_city, COUNTY_NAMES);
+  const ranked = useMemo(() => rankRecommended(events.data ?? [], userCounty, countyNameAt), [events.data, userCounty]);
+  if (!ranked.length) return null;
   return (
     <Section title={t('home.recommended')}>
       <ScrollView
@@ -39,15 +59,16 @@ export function RecommendedRail() {
         showsHorizontalScrollIndicator={false}
         style={{ marginHorizontal: -Gutter.width }}
         contentContainerStyle={{ paddingHorizontal: Gutter.width, gap: Spacing.three }}>
-        {events.data.map((e) => (
-          <PosterCard key={e.id} event={e} />
+        {ranked.map(({ event, nationwide }) => (
+          <PosterCard key={event.id} event={event} nationwide={nationwide} />
         ))}
       </ScrollView>
     </Section>
   );
 }
 
-function PosterCard({ event: e }: { event: RecommendedEvent }) {
+/** `nationwide`: from another county, shown because it's featured (or nothing nearer is on). */
+function PosterCard({ event: e, nationwide }: { event: RecommendedEvent; nationwide: boolean }) {
   const styles = useDesignStyles(makeStyles);
   const theme = useTheme();
   const t = useT();
@@ -72,14 +93,23 @@ function PosterCard({ event: e }: { event: RecommendedEvent }) {
           transition={200}
           onError={() => setBroken(true)}
         />
-        {verified ? (
-          <View style={styles.pill}>
-            <Ionicons name="checkmark-circle" size={13} color={CREAM} />
-            <ThemedText type="label" style={styles.pillText}>
-              {t('verified.label')}
-            </ThemedText>
-          </View>
-        ) : null}
+        <View style={styles.pills}>
+          {verified ? (
+            <View style={styles.pill}>
+              <Ionicons name="checkmark-circle" size={13} color={CREAM} />
+              <ThemedText type="label" style={styles.pillText}>
+                {t('verified.label')}
+              </ThemedText>
+            </View>
+          ) : null}
+          {nationwide ? (
+            <View style={styles.pill}>
+              <ThemedText type="label" style={styles.pillText}>
+                {t('home.nationwide')}
+              </ThemedText>
+            </View>
+          ) : null}
+        </View>
       </View>
       <View style={styles.body}>
         <ThemedText type="heading" numberOfLines={1}>
@@ -119,10 +149,8 @@ const makeStyles = () =>
   StyleSheet.create({
     card: { width: CARD_WIDTH, borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden' },
     poster: { aspectRatio: 16 / 10, width: '100%' },
+    pills: { position: 'absolute', top: 8, left: 8, right: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     pill: {
-      position: 'absolute',
-      top: 8,
-      left: 8,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,

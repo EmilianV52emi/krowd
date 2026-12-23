@@ -107,6 +107,8 @@ export type RecommendedEvent = Pick<
   | 'currency'
   | 'ticket_url'
   | 'is_featured'
+  | 'lat'
+  | 'lng'
 > & { host: Pick<Profile, 'id' | 'display_name' | 'is_verified_organizer'> | null };
 
 /** A public party as listed on Discover — no address, location rounded to ~1 km. */

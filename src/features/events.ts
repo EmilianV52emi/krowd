@@ -90,7 +90,7 @@ export function useRecommendedEvents() {
       const { data, error } = await supabase
         .from('events')
         .select(
-          'id, title, starts_at, ends_at, place_name, area, county, cover_url, place_photo_url, ticket_price, currency, ticket_url, is_featured, host:profiles!events_host_id_fkey(id, display_name, is_verified_organizer)',
+          'id, title, starts_at, ends_at, place_name, area, county, lat, lng, cover_url, place_photo_url, ticket_price, currency, ticket_url, is_featured, host:profiles!events_host_id_fkey(id, display_name, is_verified_organizer)',
         )
         .eq('visibility', 'public')
         .is('canceled_at', null)
@@ -98,14 +98,14 @@ export function useRecommendedEvents() {
         .gte('starts_at', since)
         .order('is_featured', { ascending: false })
         .order('starts_at', { ascending: true })
-        .limit(24);
+        .limit(40);
       // Before 20261225000001_verified_organizers.sql runs, Home simply has no Recommended rail.
       if (error && (isMissingColumn(error, 'is_featured') || isMissingColumn(error, 'event_kind') || isMissingColumn(error, 'ticket_url'))) {
         console.warn('[events] Recommended needs supabase/migrations/20261225000001_verified_organizers.sql', error);
         return [];
       }
-      // Upcoming, or a multi-day event that's still on.
-      return (unwrap({ data, error }) as unknown as RecommendedEvent[]).filter((e) => stillOn(e)).slice(0, 12);
+      // Upcoming, or a multi-day event that's still on. Home orders them by the user's county.
+      return (unwrap({ data, error }) as unknown as RecommendedEvent[]).filter((e) => stillOn(e));
     },
   });
 }
