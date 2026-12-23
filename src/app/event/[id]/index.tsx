@@ -9,11 +9,13 @@ import { BillCard } from '@/components/bill-card';
 import { LocationPreview } from '@/components/event-map';
 import { CancelPartyModal, DeletePartySheet } from '@/components/cancel-party-modal';
 import { PotluckSection } from '@/components/potluck-section';
+import { ticketPriceLabel } from '@/components/recommended';
 import { ActionSheet, type SheetAction } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
 import { WasThereCard } from '@/components/memories';
 import { Avatar, AvatarStack, Badge, Button, Columns, EmptyState, ErrorText, Icon, IconButton, Loading, Row, Screen, Section } from '@/components/ui';
 import { TracksSection } from '@/components/tracks';
+import { VerifiedBadge } from '@/components/verified-badge';
 import { BANNER_FALLBACK } from '@/constants/images';
 import { Radius, Spacing } from '@/constants/theme';
 import {
@@ -25,13 +27,14 @@ import {
   useRemoveGuest,
   useRsvp,
 } from '@/features/events';
-import { useReport } from '@/features/friends';
+import { useProfile, useReport } from '@/features/friends';
 import { usePhotoCredit } from '@/features/venues';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme } from '@/hooks/use-theme';
 import { formatPrice, formatWhen, ticketLine } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { openDirections } from '@/lib/maps';
+import { isTicketUrl, openTicketUrl } from '@/lib/tickets';
 import type { EventGuest, PartyEvent, RsvpStatus } from '@/lib/types';
 import { errorMessage } from '@/lib/errors';
 import { useMe } from '@/providers/auth-provider';
@@ -137,8 +140,15 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
   const isHost = e.host_id === me.id;
   const canceled = !!e.canceled_at;
   const myRow = guests.data?.find((g) => g.user_id === me.id);
-  const host = guests.data?.find((g) => g.user_id === e.host_id)?.profile;
-  const canInvite = isHost || (e.guest_can_invite && !!myRow) || e.visibility === 'public';
+  // Official events (verified organizers) are public listings: tickets instead of invites, potluck and bill.
+  const official = e.event_kind === 'official_event';
+  const hasTickets = official && isTicketUrl(e.ticket_url);
+  // The guest list carries the host's name, but strangers can't read it on an official event; the profile
+  // also says whether the host is a verified organizer.
+  const hostProfile = useProfile(e.host_id);
+  const host = guests.data?.find((g) => g.user_id === e.host_id)?.profile ?? hostProfile.data ?? undefined;
+  const hostVerified = !!hostProfile.data?.is_verified_organizer;
+  const canInvite = !official && (isHost || (e.guest_can_invite && !!myRow) || e.visibility === 'public');
 
   const byStatus = (s: RsvpStatus) => guests.data?.filter((g) => g.status === s) ?? [];
   const headcount = byStatus('going').length;
@@ -154,7 +164,8 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
     const message = t('event.shareMessage', {
       title: e.title,
       when: formatWhen(e.starts_at),
-      link: Linking.createURL(`/join/${e.invite_code}`),
+      // An official event opens for anyone signed in; a party needs its invite link.
+      link: Linking.createURL(official ? `/event/${e.id}` : `/join/${e.invite_code}`),
     });
     if (Platform.OS !== 'web') return void Share.share({ message }).catch(() => {});
     if (typeof navigator.share === 'function') return void navigator.share({ text: message }).catch(() => {});
@@ -186,12 +197,17 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
       ]
     : [
         ...(!canceled ? [{ label: t('event.shareInvite'), icon: 'share-outline' as const, onPress: share }] : []),
-        {
-          label: t(canceled ? 'menu.removeFromList' : 'event.leave'),
-          icon: 'exit-outline' as const,
-          destructive: true,
-          onPress: leaveParty,
-        },
+        // Someone who only opened an official event from Recommended isn't on any list to leave.
+        ...(myRow || !official
+          ? [
+              {
+                label: t(canceled ? 'menu.removeFromList' : 'event.leave'),
+                icon: 'exit-outline' as const,
+                destructive: true,
+                onPress: leaveParty,
+              },
+            ]
+          : []),
         {
           label: t('common.report'),
           icon: 'flag-outline' as const,
@@ -216,7 +232,21 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
       }}
       footer={
         // A cancelled party has nothing left to answer, invite to or edit.
-        canceled ? null : isHost ? (
+        canceled ? null : official ? (
+          <Row>
+            {hasTickets ? (
+              <Button title={t('official.getTickets')} icon="ticket-outline" style={{ flex: 1 }} onPress={() => openTicketUrl(e.ticket_url)} />
+            ) : null}
+            {isHost ? (
+              <Button
+                title={t('event.edit')}
+                variant="secondary"
+                style={hasTickets ? undefined : { flex: 1 }}
+                onPress={() => router.push(`/event/${e.id}/edit`)}
+              />
+            ) : null}
+          </Row>
+        ) : isHost ? (
           <Row>
             <Button title={t('event.invite')} icon="person-add-outline" style={{ flex: 1 }} onPress={() => router.push(`/event/${e.id}/invite`)} />
             <Button title={t('event.edit')} variant="secondary" onPress={() => router.push(`/event/${e.id}/edit`)} />
@@ -271,7 +301,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
             <View style={{ gap: Spacing.three }}>
               <ThemedText type="label" themeColor="primary">
                 {ticketLine(e.starts_at)}
-                {e.ticket_price != null ? ` · ${formatPrice(e.ticket_price)}` : ''}
+                {official ? ` · ${ticketPriceLabel(e.ticket_price, t)}` : e.ticket_price != null ? ` · ${formatPrice(e.ticket_price)}` : ''}
               </ThemedText>
               <ThemedText type="display">{e.title}</ThemedText>
               <Row>
@@ -285,6 +315,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
                     </ThemedText>
                   ) : null}
                 </ThemedText>
+                {hostVerified ? <VerifiedBadge label={official} /> : null}
                 {e.visibility === 'public' ? <Badge label={t('status.public')} color="primary" /> : null}
               </Row>
             </View>
@@ -315,25 +346,30 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
 
             {e.description ? <ThemedText>{e.description}</ThemedText> : null}
 
-            <PotluckSection
-              eventId={e.id}
-              meId={me.id}
-              isHost={isHost}
-              hostId={e.host_id}
-              guests={guests.data ?? []}
-              splitEnabled={e.split_bill_enabled}
-            />
+            {/* Who brings what, the split bill and song requests belong to house parties, not ticketed events. */}
+            {!official ? (
+              <>
+                <PotluckSection
+                  eventId={e.id}
+                  meId={me.id}
+                  isHost={isHost}
+                  hostId={e.host_id}
+                  guests={guests.data ?? []}
+                  splitEnabled={e.split_bill_enabled}
+                />
 
-            {e.split_bill_enabled ? <BillCard eventId={e.id} meId={me.id} hostId={e.host_id} guests={guests.data ?? []} /> : null}
+                {e.split_bill_enabled ? <BillCard eventId={e.id} meId={me.id} hostId={e.host_id} guests={guests.data ?? []} /> : null}
 
-            <TracksSection
-              eventId={e.id}
-              meId={me.id}
-              isHost={isHost}
-              partyTitle={e.title}
-              requestsEnabled={e.music_requests_enabled !== false}
-              canShare={myRow?.status === 'going' || myRow?.status === 'maybe'}
-            />
+                <TracksSection
+                  eventId={e.id}
+                  meId={me.id}
+                  isHost={isHost}
+                  partyTitle={e.title}
+                  requestsEnabled={e.music_requests_enabled !== false}
+                  canShare={myRow?.status === 'going' || myRow?.status === 'maybe'}
+                />
+              </>
+            ) : null}
           </>
         }
         side={
@@ -362,6 +398,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
               </View>
             ) : null}
 
+            {official && !isHost ? null : (
             <Section
               title={t('event.guests', { n: headcount })}
               action={canInvite ? <Button small variant="ghost" title={t('event.shareLink')} onPress={share} /> : null}>
@@ -394,6 +431,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
                 })
               )}
             </Section>
+            )}
           </>
         }
       />

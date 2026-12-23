@@ -1,9 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 
 import { DeletePartySheet } from '@/components/cancel-party-modal';
 import { EventCard, OutingCardView, OutingTicket } from '@/components/cards';
 import { NotificationsBell } from '@/components/notifications-drawer';
+import { RecommendedRail } from '@/components/recommended';
 import { Button, EmptyState, ErrorText, Grid, Loading, QueryError, Screen, Section } from '@/components/ui';
 import { useLeaveEvent, useMyEvents, useMyEventsRealtime } from '@/features/events';
 import { useInFlight } from '@/hooks/use-in-flight';
@@ -13,7 +15,7 @@ import { todayKicker } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useMe } from '@/providers/auth-provider';
 
-/** Home: invitations, everything I'm going to or hosting, and who's out tonight. */
+/** Home: recommended official events, invitations, everything I'm going to or hosting, and who's out tonight. */
 export default function HomeScreen() {
   const t = useT();
   const me = useMe();
@@ -22,6 +24,7 @@ export default function HomeScreen() {
   const outings = useFeedOutings();
   const leave = useLeaveEvent();
   const once = useInFlight();
+  const qc = useQueryClient();
   const [deleting, setDeleting] = useState<string | null>(null);
 
   /** The X on a cancelled ticket: the host deletes it for good, a guest just drops it from their list. */
@@ -45,6 +48,7 @@ export default function HomeScreen() {
   const refresh = () => {
     events.refetch();
     outings.refetch();
+    qc.invalidateQueries({ queryKey: ['recommended-events'] });
   };
 
   return (
@@ -53,6 +57,9 @@ export default function HomeScreen() {
       wide
       refreshing={events.isRefetching || outings.isRefetching}
       onRefresh={refresh}>
+      {/* Official events from verified organizers (clubs, festivals); hidden when there are none. */}
+      <RecommendedRail />
+
       {invites.length > 0 ? (
         <Section title={t('home.invitations', { n: invites.length })}>
           <Grid minItemWidth={380} maxColumns={3}>

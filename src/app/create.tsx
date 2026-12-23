@@ -2,18 +2,26 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
 import { EventForm, type EventFormResult } from '@/components/event-form';
+import { OfficialEventForm } from '@/components/official-event-form';
 import { OutingForm } from '@/components/outing-form';
 import { Screen, Segmented } from '@/components/ui';
-import { useSaveEvent } from '@/features/events';
+import { useSaveEvent, type EventInput } from '@/features/events';
 import { useT } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
 import { errorDetail, errorMessage, withRetry } from '@/lib/errors';
+import { useMe } from '@/providers/auth-provider';
 
-/** One sheet for both "plan a party" and "I'm going out". */
+type Mode = 'party' | 'outing' | 'event';
+
+/** One sheet for "plan a party", "I'm going out" and, for verified organizers, "Post event". */
 export default function CreateScreen() {
   const t = useT();
+  const me = useMe();
+  const verified = !!me.is_verified_organizer;
   const params = useLocalSearchParams<{ mode?: string }>();
-  const [mode, setMode] = useState<'party' | 'outing'>(params.mode === 'outing' ? 'outing' : 'party');
+  const [mode, setMode] = useState<Mode>(
+    params.mode === 'outing' ? 'outing' : params.mode === 'event' && verified ? 'event' : 'party',
+  );
 
   return (
     <Screen>
@@ -23,9 +31,16 @@ export default function CreateScreen() {
         options={[
           { value: 'party', label: t('create.party') },
           { value: 'outing', label: t('create.outing') },
+          ...(verified ? [{ value: 'event' as const, label: t('create.event') }] : []),
         ]}
       />
-      {mode === 'party' ? <NewParty /> : <OutingForm onCreated={(id) => openAfterCreate(`/outing/${id}`)} />}
+      {mode === 'party' ? (
+        <NewParty />
+      ) : mode === 'event' && verified ? (
+        <NewOfficialEvent />
+      ) : (
+        <OutingForm onCreated={(id) => openAfterCreate(`/outing/${id}`)} />
+      )}
     </Screen>
   );
 }
@@ -68,4 +83,16 @@ function NewParty() {
   };
 
   return <EventForm submitLabel={t('eventForm.create')} busy={save.isPending} error={error} onSubmit={submit} />;
+}
+
+/** Verified organizers: an official public event with a ticket link (no invites, potluck or bill). */
+function NewOfficialEvent() {
+  const t = useT();
+  const save = useSaveEvent();
+  const [error, setError] = useState<string | null>(null);
+  const submit = (input: EventInput) => {
+    setError(null);
+    save.mutate({ input }, { onSuccess: (event) => openAfterCreate(`/event/${event.id}`), onError: (e) => setError(errorMessage(e)) });
+  };
+  return <OfficialEventForm submitLabel={t('official.post')} busy={save.isPending} error={error} onSubmit={submit} />;
 }

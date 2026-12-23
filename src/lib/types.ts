@@ -10,6 +10,8 @@ export type Profile = {
   bio: string | null;
   home_city: string | null;
   base_music: Partial<MusicPrefs>;
+  /** A club / festival / promoter checked by the Krowd team (set by an admin only). */
+  is_verified_organizer?: boolean;
   created_at: string;
 };
 
@@ -68,12 +70,26 @@ export type PartyEvent = {
   place_photo_url: string | null;
   /** The place is a business, so its name and photo may show before joining. */
   venue_public: boolean;
+  /** 'official_event': posted by a verified organizer, public, with a ticket link. */
+  event_kind?: EventKind;
+  /** External ticket shop (http/https only). */
+  ticket_url?: string | null;
+  /** Shown first under Recommended on Home (verified hosts only). */
+  is_featured?: boolean;
   invite_code: string;
   vibe_cache: Vibe | null;
   created_at: string;
 };
 
 export type EventVisibility = 'private' | 'public';
+
+export type EventKind = 'party' | 'official_event';
+
+/** An official / featured event on Home's Recommended rail. */
+export type RecommendedEvent = Pick<
+  PartyEvent,
+  'id' | 'title' | 'starts_at' | 'place_name' | 'area' | 'cover_url' | 'place_photo_url' | 'ticket_price' | 'ticket_url' | 'is_featured'
+> & { host: Pick<Profile, 'id' | 'display_name' | 'is_verified_organizer'> | null };
 
 /** A public party as listed on Discover — no address, location rounded to ~1 km. */
 export type DiscoverEvent = {

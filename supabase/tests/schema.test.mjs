@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql', '20261224000001_realtime_events.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql', '20261224000001_realtime_events.sql', '20261225000001_verified_organizers.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -51,6 +51,7 @@ await db.exec(`
   set search_path = public, extensions;
 `);
 for (const m of migrations) await db.exec(m);
+await db.exec(migrations.at(-1)); // the newest migration must be safe to run twice
 console.log('✔ migrations applied');
 
 const U = {
@@ -661,6 +662,48 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
   await as(U.A, 'select cancel_event($1)', [cz.id]);
   await as(U.B, 'delete from event_guests where event_id = $1 and user_id = $2', [cz.id, U.B]);
   check('a guest removes a cancelled party from their list', (await as(U.B, 'select 1 from events where id = $1', [cz.id])).length === 0);
+}
+
+// --- verified organizers & official events ---------------------------------------------
+{
+  await as(U.C, 'update profiles set is_verified_organizer = true where id = $1', [U.C]);
+  check('a user cannot verify themselves', (await db.query('select is_verified_organizer v from profiles where id = $1', [U.C])).rows[0].v === false);
+  await db.query(`insert into auth.users values ('00000000-0000-0000-0000-0000000000e1')`);
+  await as('00000000-0000-0000-0000-0000000000e1', `insert into profiles (id, username, display_name, is_verified_organizer)
+    values ('00000000-0000-0000-0000-0000000000e1', 'sneaky', 'Sneaky', true)`);
+  check('…not even when creating the profile', (await db.query(`select is_verified_organizer v from profiles where username = 'sneaky'`)).rows[0].v === false);
+  await expectError('an unverified user cannot post an official event',
+    () => as(U.D, `insert into events (title, starts_at, visibility, event_kind) values ('Fake fest', now() + interval '2 days', 'public', 'official_event')`),
+    'Only verified organizers');
+  const [plain] = await as(U.D, `insert into events (title, starts_at, visibility) values ('Plain', now() + interval '2 days', 'public') returning id`);
+  await expectError('…nor feature their party', () => as(U.D, 'update events set is_featured = true where id = $1', [plain.id]), 'Only verified organizers');
+  await expectError('…nor turn it into an official event', () => as(U.D, `update events set event_kind = 'official_event' where id = $1`, [plain.id]), 'Only verified organizers');
+
+  // The admin (SQL Editor) verifies C.
+  await db.exec('reset role;');
+  await db.query('update profiles set is_verified_organizer = true where id = $1', [U.C]);
+  check('the admin can verify an organizer', (await db.query('select is_verified_organizer v from profiles where id = $1', [U.C])).rows[0].v === true);
+  await as(U.C, `update profiles set display_name = 'Club C' where id = $1`, [U.C]);
+  check('editing their profile keeps the badge', (await db.query('select is_verified_organizer v from profiles where id = $1', [U.C])).rows[0].v === true);
+
+  const [off] = await as(U.C, `insert into events (title, starts_at, visibility, event_kind, ticket_url, ticket_price, lat, lng, place_name, area,
+      music_requests_enabled, split_bill_enabled)
+    values ('Nostalgia Night', now() + interval '3 days', 'public', 'official_event', 'https://tickets.example.com/n', 60, 44.43, 26.1, 'Club', 'Centru', false, false)
+    returning id`);
+  check('a verified organizer posts an official event', !!off?.id);
+  await expectError('the ticket link must be a web address',
+    () => as(U.C, `update events set ticket_url = 'javascript:alert(1)' where id = $1`, [off.id]), 'events_ticket_url_check');
+  await as(U.C, 'update events set is_featured = true where id = $1', [off.id]);
+  const rec = await as(U.D, `select id, ticket_url from events where visibility = 'public' and canceled_at is null
+    and (is_featured or event_kind = 'official_event') order by is_featured desc, starts_at`);
+  check('any signed-in user sees it under Recommended, with the ticket link', rec.length === 1 && rec[0].id === off.id && rec[0].ticket_url.startsWith('https://'));
+  check('…but not its guest list', (await as(U.D, 'select 1 from event_guests where event_id = $1', [off.id])).length === 0);
+  check('a stranger cannot edit it', (await as(U.D, `update events set title = 'x' where id = $1 returning 1`, [off.id])).length === 0);
+  check('the plain public party stays off Recommended', !rec.some((r) => r.id === plain.id));
+  const [priv] = await as(U.C, `insert into events (title, starts_at, event_kind) values ('Private gig', now() + interval '3 days', 'official_event') returning id`);
+  check('a private official event stays private', (await as(U.D, 'select 1 from events where id = $1', [priv.id])).length === 0);
+  await as(U.C, 'select cancel_event($1)', [off.id]);
+  check('a cancelled official event leaves Recommended', (await as(U.D, 'select 1 from events where id = $1', [off.id])).length === 0);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL CHECKS PASSED');

@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useAuth } from '@/providers/auth-provider';
 import { isMissingColumn, supabase, unwrap } from '@/lib/supabase';
 import type { Coords } from '@/lib/location';
-import type { DiscoverEvent, EventGuest, PartyEvent, PublicEventPreview, RsvpStatus } from '@/lib/types';
+import type { DiscoverEvent, EventGuest, PartyEvent, PublicEventPreview, RecommendedEvent, RsvpStatus } from '@/lib/types';
 
 export type MyEvent = { status: RsvpStatus; event: PartyEvent };
 
@@ -65,6 +65,40 @@ export function useEvent(id: string | undefined) {
   });
 }
 
+/**
+ * Home's Recommended rail: public official events from verified organizers (featured first),
+ * still upcoming or started less than 3 hours ago.
+ */
+export function useRecommendedEvents() {
+  const { userId } = useAuth();
+  return useQuery({
+    queryKey: ['recommended-events'],
+    enabled: !!userId,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const since = new Date(Date.now() - ARCHIVE_AFTER_MS).toISOString();
+      const { data, error } = await supabase
+        .from('events')
+        .select(
+          'id, title, starts_at, place_name, area, cover_url, place_photo_url, ticket_price, ticket_url, is_featured, host:profiles!events_host_id_fkey(id, display_name, is_verified_organizer)',
+        )
+        .eq('visibility', 'public')
+        .is('canceled_at', null)
+        .or('is_featured.eq.true,event_kind.eq.official_event')
+        .gte('starts_at', since)
+        .order('is_featured', { ascending: false })
+        .order('starts_at', { ascending: true })
+        .limit(12);
+      // Before 20261225000001_verified_organizers.sql runs, Home simply has no Recommended rail.
+      if (error && (isMissingColumn(error, 'is_featured') || isMissingColumn(error, 'event_kind') || isMissingColumn(error, 'ticket_url'))) {
+        console.warn('[events] Recommended needs supabase/migrations/20261225000001_verified_organizers.sql', error);
+        return [];
+      }
+      return unwrap({ data, error }) as unknown as RecommendedEvent[];
+    },
+  });
+}
+
 export function useGuests(eventId: string | undefined) {
   return useQuery({
     queryKey: ['guests', eventId],
@@ -102,7 +136,9 @@ export type EventInput = Pick<
   | 'venue_public'
   | 'split_bill_enabled'
   | 'music_requests_enabled'
->;
+> &
+  // Only the "Post event" form (verified organizers) sends these.
+  Partial<Pick<PartyEvent, 'event_kind' | 'ticket_url'>>;
 
 // -----------------------------------------------------------------------------
 // One party shows up in three caches: its page (['event', id]), Home
@@ -138,6 +174,7 @@ function refreshEvent(qc: QueryClient, eventId: string) {
   qc.invalidateQueries({ queryKey: ['event', eventId] });
   for (const queryKey of LIST_KEYS) qc.invalidateQueries({ queryKey });
   qc.invalidateQueries({ queryKey: ['discover-events'] });
+  qc.invalidateQueries({ queryKey: ['recommended-events'] });
 }
 
 export function useSaveEvent() {
@@ -176,6 +213,7 @@ export function useSaveEvent() {
     onSettled: (event) => {
       for (const queryKey of LIST_KEYS) qc.invalidateQueries({ queryKey });
       qc.invalidateQueries({ queryKey: ['discover-events'] });
+      qc.invalidateQueries({ queryKey: ['recommended-events'] });
       if (event) qc.invalidateQueries({ queryKey: ['guests', event.id] });
     },
   });
