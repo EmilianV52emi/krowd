@@ -4,6 +4,7 @@ import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { Pressable, View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PermissionsPrompt } from '@/components/permissions-prompt';
 import { SnowCap } from '@/components/snow-cap';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, BrandMark, Button, type IconName } from '@/components/ui';
@@ -154,46 +155,50 @@ export default function TabsLayout() {
   // Sits on the bottom edge; pads for the home indicator (never less than 12) instead of a fixed height.
   const bottomPad = Math.max(12, insets.bottom);
   return (
-    <Tabs
-      tabBar={wide ? (props) => <SideBar {...props} /> : undefined}
-      screenOptions={{
-        headerShown: false,
-        tabBarPosition: wide ? 'left' : 'bottom',
-        tabBarActiveTintColor: theme.text,
-        tabBarInactiveTintColor: theme.textSecondary,
-        tabBarLabelStyle: shape.tabCapsules
-          ? { fontFamily: fonts.sansSemiBold, fontSize: 9.5, letterSpacing: 0.6, textTransform: 'uppercase' }
-          : { fontFamily: fonts.sansMedium, fontSize: 11 },
-        // Holiday snow along the top edge of the bar (renders nothing outside the season).
-        tabBarBackground: () => (
-          <View style={{ flex: 1, backgroundColor: theme.background }}>
-            <SnowCap variant="bar" />
-          </View>
-        ),
-        tabBarStyle: {
-          backgroundColor: theme.background,
-          borderTopColor: theme.border,
-          height: 56 + 8 + bottomPad,
-          paddingTop: 8,
-          paddingBottom: bottomPad,
-        },
-      }}>
-      <Tabs.Screen name="index" options={{ title: t('tabs.home'), tabBarIcon: tabIcon('index') }} />
-      <Tabs.Screen name="discover" options={{ title: t('tabs.discover'), tabBarIcon: tabIcon('discover') }} />
-      <Tabs.Screen
-        name="new"
-        options={{ title: t('tabs.create'), tabBarButton: () => <CreateButton label={t('tabs.create')} /> }}
-      />
-      <Tabs.Screen
-        name="friends"
-        options={{
-          title: t('tabs.friends'),
-          tabBarIcon: tabIcon('friends'),
-          tabBarBadge: incoming || undefined,
-          tabBarBadgeStyle: { backgroundColor: theme.primaryFill, color: theme.onPrimary, fontSize: 10 },
-        }}
-      />
-      <Tabs.Screen name="profile" options={{ title: t('tabs.profile'), tabBarIcon: tabIcon('profile') }} />
-    </Tabs>
+    <>
+      <Tabs
+        tabBar={wide ? (props) => <SideBar {...props} /> : undefined}
+        screenOptions={{
+          headerShown: false,
+          tabBarPosition: wide ? 'left' : 'bottom',
+          tabBarActiveTintColor: theme.text,
+          tabBarInactiveTintColor: theme.textSecondary,
+          tabBarLabelStyle: shape.tabCapsules
+            ? { fontFamily: fonts.sansSemiBold, fontSize: 9.5, letterSpacing: 0.6, textTransform: 'uppercase' }
+            : { fontFamily: fonts.sansMedium, fontSize: 11 },
+          // Holiday snow along the top edge of the bar (renders nothing outside the season).
+          tabBarBackground: () => (
+            <View style={{ flex: 1, backgroundColor: theme.background }}>
+              <SnowCap variant="bar" />
+            </View>
+          ),
+          tabBarStyle: {
+            backgroundColor: theme.background,
+            borderTopColor: theme.border,
+            height: 56 + 8 + bottomPad,
+            paddingTop: 8,
+            paddingBottom: bottomPad,
+          },
+        }}>
+        <Tabs.Screen name="index" options={{ title: t('tabs.home'), tabBarIcon: tabIcon('index') }} />
+        <Tabs.Screen name="discover" options={{ title: t('tabs.discover'), tabBarIcon: tabIcon('discover') }} />
+        <Tabs.Screen
+          name="new"
+          options={{ title: t('tabs.create'), tabBarButton: () => <CreateButton label={t('tabs.create')} /> }}
+        />
+        <Tabs.Screen
+          name="friends"
+          options={{
+            title: t('tabs.friends'),
+            tabBarIcon: tabIcon('friends'),
+            tabBarBadge: incoming || undefined,
+            tabBarBadgeStyle: { backgroundColor: theme.primaryFill, color: theme.onPrimary, fontSize: 10 },
+          }}
+        />
+        <Tabs.Screen name="profile" options={{ title: t('tabs.profile'), tabBarIcon: tabIcon('profile') }} />
+      </Tabs>
+      {/* First time in: notifications + location, asked once per device. */}
+      <PermissionsPrompt />
+    </>
   );
 }

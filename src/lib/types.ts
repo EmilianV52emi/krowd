@@ -225,7 +225,9 @@ export type NotificationKind =
   | 'outing_changed'
   | 'event_reminder'
   /** A friend sent you a Discover post. */
-  | 'post_shared';
+  | 'post_shared'
+  /** A friend posted a night out (for friends or anyone nearby). */
+  | 'friend_out';
 
 export type AppNotification = {
   id: string;

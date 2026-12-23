@@ -213,7 +213,7 @@ function PushToggle() {
     setDenied(false);
     setPush(on);
     if (on) {
-      const token = await registerForPush(me.id);
+      const token = await registerForPush(me.id, { ask: true });
       if (!token) {
         setPush(false);
         setDenied(true);

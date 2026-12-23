@@ -18,10 +18,11 @@ Notifications.setNotificationHandler({
 });
 
 /**
- * Requests permission and stores this device's Expo push token, unless push is off in Settings.
+ * Stores this device's Expo push token, unless push is off in Settings. Only asks for permission
+ * with `ask` (the Settings switch); otherwise the permissions card on first launch does the asking.
  * Needs a development build with an EAS projectId (push isn't available in Expo Go on Android).
  */
-export async function registerForPush(userId: string) {
+export async function registerForPush(userId: string, { ask = false }: { ask?: boolean } = {}) {
   if (Platform.OS === 'web' || !Device.isDevice || !pushEnabled()) return null;
 
   if (Platform.OS === 'android') {
@@ -32,7 +33,7 @@ export async function registerForPush(userId: string) {
   }
 
   let { status } = await Notifications.getPermissionsAsync();
-  if (status !== 'granted') ({ status } = await Notifications.requestPermissionsAsync());
+  if (status !== 'granted' && ask) ({ status } = await Notifications.requestPermissionsAsync());
   if (status !== 'granted') return null;
 
   const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
@@ -59,6 +60,9 @@ function routeFor(data: PushData) {
   if (data.kind?.startsWith('friend') && data.actorId) return `/user/${data.actorId}` as const;
   return '/' as const; // the bell on Home opens the activity panel
 }
+
+/** Web only: phones get real pushes instead. */
+export function showWebAlert(_notificationId: string) {}
 
 /** Opens the relevant screen when the user taps a notification. */
 export function useNotificationRouting(enabled: boolean) {

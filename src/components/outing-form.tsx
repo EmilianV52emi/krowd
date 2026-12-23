@@ -27,7 +27,7 @@ export function OutingForm({ onCreated }: { onCreated: (id: string) => void }) {
   const theme = useTheme();
   const create = useCreateOuting();
   const [noVenue, setNoVenue] = useState(false);
-  const location = useCurrentLocation(noVenue);
+  const location = useCurrentLocation();
   const [place, setPlace] = useState<Place | null>(null);
   const [startsAt, setStartsAt] = useState(tonightAt22);
   const [earliest] = useState(() => new Date(Date.now() - 3600_000));
@@ -63,7 +63,11 @@ export function OutingForm({ onCreated }: { onCreated: (id: string) => void }) {
           </ThemedText>
           <Switch
             value={noVenue}
-            onValueChange={setNoVenue}
+            onValueChange={(on) => {
+              setNoVenue(on);
+              // Flipping the switch is the tap that may show the location prompt (once).
+              if (on && !location.coords) location.request();
+            }}
             trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
             thumbColor={theme.text}
           />

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
+import { NOTIFICATION_SELECT } from '@/lib/notification-text';
+import { showWebAlert } from '@/lib/push';
 import { supabase, unwrap } from '@/lib/supabase';
 import type { AppNotification } from '@/lib/types';
 
@@ -11,9 +13,7 @@ export function useNotifications() {
       unwrap(
         await supabase
           .from('notifications')
-          .select(
-            '*, actor:profiles!notifications_actor_id_fkey(id, display_name, avatar_url), event:events(id, title), outing:outings(id, venue_name)',
-          )
+          .select(NOTIFICATION_SELECT)
           .order('created_at', { ascending: false })
           .limit(100),
       ) as unknown as AppNotification[],
@@ -52,7 +52,9 @@ export function useNotificationsRealtime(userId: string | null) {
             qc.invalidateQueries({ queryKey: ['friend-requests'] });
           }
           if (kind === 'event_invite') qc.invalidateQueries({ queryKey: ['my-events'] });
-          if (kind.startsWith('outing')) qc.invalidateQueries({ queryKey: ['outings'] });
+          if (kind.startsWith('outing') || kind === 'friend_out') qc.invalidateQueries({ queryKey: ['outings'] });
+          // On the web the app has no push: a hidden tab gets a system alert instead (if allowed).
+          showWebAlert((payload.new as AppNotification).id);
         },
       )
       .subscribe();

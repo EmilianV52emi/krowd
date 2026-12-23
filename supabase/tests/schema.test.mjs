@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql', '20261224000001_realtime_events.sql', '20261225000001_verified_organizers.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql', '20261224000001_realtime_events.sql', '20261225000001_verified_organizers.sql', '20261226000001_friend_out_notifications.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -704,6 +704,25 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
   check('a private official event stays private', (await as(U.D, 'select 1 from events where id = $1', [priv.id])).length === 0);
   await as(U.C, 'select cancel_event($1)', [off.id]);
   check('a cancelled official event leaves Recommended', (await as(U.D, 'select 1 from events where id = $1', [off.id])).length === 0);
+}
+
+// --- "X is going out" notices for friends -------------------------------------------------
+{
+  const friendOut = async (user, outingId) =>
+    (await as(user, `select data from notifications where kind = 'friend_out' and outing_id = $1`, [outingId]));
+  const [fo] = await as(U.A,
+    `select create_outing('Club Y', 44.43, 26.10, now() + interval '3 hours', 'friends') id`);
+  const [noteB] = await friendOut(U.B, fo.id);
+  check('a friend is told when I go out (for friends)', noteB?.data.venue === 'Club Y' && !!noteB.data.starts_at);
+  check('a stranger is not', (await friendOut(U.D, fo.id)).length === 0);
+  check('I am not told about my own night out', (await friendOut(U.A, fo.id)).length === 0);
+  const [nb] = await as(U.A, `select create_outing(null, 44.43, 26.10, now() + interval '3 hours', 'nearby') id`);
+  check('a "nearby" night out tells friends too (no venue yet)', (await friendOut(U.B, nb.id))[0]?.data.venue === null);
+  const [sp] = await as(U.A,
+    `select create_outing('Club Z', 44.43, 26.10, now() + interval '3 hours', 'specific', p_audience => $1::uuid[]) id`, [[U.B]]);
+  check('a hand-picked night out keeps its own invite (no double notice)',
+    (await friendOut(U.B, sp.id)).length === 0
+      && (await as(U.B, `select 1 from notifications where kind = 'outing_invite' and outing_id = $1`, [sp.id])).length === 1);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL CHECKS PASSED');

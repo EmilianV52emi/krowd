@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 
 import { DeletePartySheet } from '@/components/cancel-party-modal';
-import { EventCard, OutingCardView, OutingTicket } from '@/components/cards';
+import { EventCard, OutingTicket } from '@/components/cards';
 import { NotificationsBell } from '@/components/notifications-drawer';
 import { RecommendedRail } from '@/components/recommended';
 import { Button, EmptyState, ErrorText, Grid, Loading, QueryError, Screen, Section } from '@/components/ui';
@@ -15,7 +15,7 @@ import { todayKicker } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useMe } from '@/providers/auth-provider';
 
-/** Home: recommended official events, invitations, everything I'm going to or hosting, and who's out tonight. */
+/** Home: recommended official events, invitations, and everything I'm going to or hosting. */
 export default function HomeScreen() {
   const t = useT();
   const me = useMe();
@@ -37,9 +37,8 @@ export default function HomeScreen() {
   const invites = events.data.filter((e) => e.status === 'invited');
   const upcoming = events.data.filter((e) => e.status === 'going' || e.status === 'maybe');
   // My nights out and the friends' ones I joined are plans too: they sit with the parties as tickets.
-  const allOutings = outings.data ?? [];
-  const myOutings = allOutings.filter((o) => o.author_id === me.id || o.joined_by_me);
-  const friendOutings = allOutings.filter((o) => o.author_id !== me.id && !o.joined_by_me).slice(0, 6);
+  // Friends going out show up in the bell ("X is going out"), not as a section here.
+  const myOutings = (outings.data ?? []).filter((o) => o.author_id === me.id || o.joined_by_me);
   const plans = [
     ...upcoming.map((e) => ({ kind: 'event' as const, at: e.event.starts_at, e })),
     ...myOutings.map((o) => ({ kind: 'outing' as const, at: o.starts_at, o })),
@@ -101,18 +100,6 @@ export default function HomeScreen() {
             body={t('home.emptyBody')}
             action={<Button small title={t('home.discover')} variant="secondary" onPress={() => router.push('/discover')} />}
           />
-        )}
-      </Section>
-
-      <Section title={t('home.friendsOut')}>
-        {friendOutings.length ? (
-          <Grid minItemWidth={380} maxColumns={3} gap={14}>
-            {friendOutings.map((o) => (
-              <OutingCardView key={o.id} outing={o} />
-            ))}
-          </Grid>
-        ) : (
-          <EmptyState icon="moon-outline" title={t('home.quietTitle')} body={t('home.quietBody')} />
         )}
       </Section>
     </Screen>

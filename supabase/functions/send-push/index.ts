@@ -82,6 +82,10 @@ function render(n: NotificationRow, who: string, eventTitle?: string, venue?: st
       return { title: 'Going out?', body: `${who} is heading to ${venue ?? 'a spot'} — join?` };
     case 'outing_join':
       return { title: venue ?? 'Going out', body: `${who} is coming too 🙌` };
+    case 'friend_out':
+      return n.data.venue
+        ? { title: 'Going out?', body: `${who} is going out: ${String(n.data.venue)} — join?` }
+        : { title: 'Going out?', body: `${who} is going out tonight — who's in?` };
     case 'outing_cancelled':
       return { title: 'Plan cancelled', body: `${who} cancelled going out to ${String(n.data.venue ?? 'a spot')}` };
     case 'outing_changed':
