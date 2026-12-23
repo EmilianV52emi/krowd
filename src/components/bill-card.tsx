@@ -30,6 +30,8 @@ type Props = {
   eventId: string;
   meId: string;
   hostId: string;
+  /** Host or co-host (defaults to: I'm the host). */
+  canManage?: boolean;
   /** Everyone on the list; those going share the receipts. */
   guests: EventGuest[];
 };
@@ -43,7 +45,7 @@ type PersonalLine = PotluckContribution & { canPrice: boolean };
  * and owed to whoever paid it. Everyone sees their own breakdown and who to pay;
  * the host also sees every payment.
  */
-export function BillCard({ eventId, meId, hostId, guests }: Props) {
+export function BillCard({ eventId, meId, hostId, guests, canManage }: Props) {
   const styles = useDesignStyles(makeStyles);
   const t = useT();
   const theme = useTheme();
@@ -51,7 +53,7 @@ export function BillCard({ eventId, meId, hostId, guests }: Props) {
   const potluck = usePotluck(eventId);
   const [editing, setEditing] = useState<string | null>(null);
 
-  const isHost = meId === hostId;
+  const isHost = canManage ?? meId === hostId;
   const going = guests.filter((g) => g.status === 'going');
   const goingIds = going.map((g) => g.user_id);
   const goingSet = new Set(goingIds);

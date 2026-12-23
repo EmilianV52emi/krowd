@@ -10,7 +10,7 @@ import { LocationPreview } from '@/components/event-map';
 import { CancelPartyModal, DeletePartySheet } from '@/components/cancel-party-modal';
 import { PotluckSection } from '@/components/potluck-section';
 import { ticketPriceLabel } from '@/components/recommended';
-import { ActionSheet, type SheetAction } from '@/components/sheet';
+import { ActionSheet, ConfirmSheet, type SheetAction } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
 import { WasThereCard } from '@/components/memories';
 import { Avatar, AvatarStack, Badge, Button, Columns, EmptyState, ErrorText, Icon, IconButton, Loading, Row, Screen, Section } from '@/components/ui';
@@ -27,6 +27,7 @@ import {
   useRemoveGuest,
   useRsvp,
 } from '@/features/events';
+import { useCanManage, useSetCohost } from '@/features/cohosts';
 import { useProfile, useReport } from '@/features/friends';
 import { usePhotoCredit } from '@/features/venues';
 import { useDesignStyles } from '@/hooks/use-design-styles';
@@ -137,7 +138,9 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
   const report = useReport();
   useEventRealtime(e.id);
 
-  const isHost = e.host_id === me.id;
+  // Host or co-host (parties only) manage the party; deleting it for good and naming co-hosts stay with the host.
+  const { isHost, isCohost, canManage, cohostIds } = useCanManage(e);
+  const setCohost = useSetCohost(e.id);
   const canceled = !!e.canceled_at;
   const myRow = guests.data?.find((g) => g.user_id === me.id);
   // Official events (verified organizers) are public listings: tickets instead of invites, potluck and bill.
@@ -148,7 +151,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
   const hostProfile = useProfile(e.host_id);
   const host = guests.data?.find((g) => g.user_id === e.host_id)?.profile ?? hostProfile.data ?? undefined;
   const hostVerified = !!hostProfile.data?.is_verified_organizer;
-  const canInvite = !official && (isHost || (e.guest_can_invite && !!myRow) || e.visibility === 'public');
+  const canInvite = !official && (canManage || (e.guest_can_invite && !!myRow) || e.visibility === 'public');
 
   const byStatus = (s: RsvpStatus) => guests.data?.filter((g) => g.status === s) ?? [];
   const headcount = byStatus('going').length;
@@ -157,6 +160,9 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [guestSheet, setGuestSheet] = useState<EventGuest | null>(null);
+  // "Make / remove co-host", confirmed on our own sheet (Alert.alert does nothing on the web).
+  const [cohostChange, setCohostChange] = useState<{ guest: EventGuest; on: boolean } | null>(null);
+  const [cohostError, setCohostError] = useState<string | null>(null);
   // Short confirmations and errors, shown on the page: Alert.alert does nothing on the web.
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -177,8 +183,18 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
     rsvp.mutate({ status: 'declined' }, { onError: (err) => setNotice({ text: errorMessage(err), error: true }) });
 
   const guestMenu = (g: EventGuest) => {
-    if (!isHost || g.user_id === me.id) return router.push(`/user/${g.user_id}`);
+    // Managing someone: not yourself, and a co-host never manages the host.
+    if (!canManage || g.user_id === me.id || g.user_id === e.host_id) return router.push(`/user/${g.user_id}`);
     setGuestSheet(g);
+  };
+
+  const confirmCohost = () => {
+    if (!cohostChange) return;
+    setCohostError(null);
+    setCohost.mutate(
+      { userId: cohostChange.guest.user_id, on: cohostChange.on },
+      { onSuccess: () => setCohostChange(null), onError: (err) => setCohostError(errorMessage(err)) },
+    );
   };
 
   const leaveParty = () =>
@@ -187,13 +203,18 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
       onError: (err) => setNotice({ text: errorMessage(err), error: true }),
     });
 
-  const menuActions: SheetAction[] = isHost
+  const menuActions: SheetAction[] = canManage
     ? [
         ...(!canceled ? [{ label: t('menu.edit'), icon: 'create-outline' as const, onPress: () => router.push(`/event/${e.id}/edit`) }] : []),
         ...(!canceled ? [{ label: t('event.shareInvite'), icon: 'share-outline' as const, onPress: share }] : []),
-        canceled
-          ? { label: t('menu.delete'), icon: 'trash-outline' as const, destructive: true, onPress: () => setDeleteOpen(true) }
-          : { label: t('cancel.confirm'), icon: 'close-circle-outline' as const, destructive: true, onPress: () => setCancelOpen(true) },
+        !canceled
+          ? { label: t('cancel.confirm'), icon: 'close-circle-outline' as const, destructive: true, onPress: () => setCancelOpen(true) }
+          : isHost
+            ? { label: t('menu.delete'), icon: 'trash-outline' as const, destructive: true, onPress: () => setDeleteOpen(true) }
+            : // A co-host can't delete the party for good; they take it off their own list.
+              { label: t('menu.removeFromList'), icon: 'exit-outline' as const, destructive: true, onPress: leaveParty },
+        // A co-host can step down by leaving; the host stays.
+        ...(isCohost && !canceled ? [{ label: t('event.leave'), icon: 'exit-outline' as const, destructive: true, onPress: leaveParty }] : []),
       ]
     : [
         ...(!canceled ? [{ label: t('event.shareInvite'), icon: 'share-outline' as const, onPress: share }] : []),
@@ -237,7 +258,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
             {hasTickets ? (
               <Button title={t('official.getTickets')} icon="ticket-outline" style={{ flex: 1 }} onPress={() => openTicketUrl(e.ticket_url)} />
             ) : null}
-            {isHost ? (
+            {canManage ? (
               <Button
                 title={t('event.edit')}
                 variant="secondary"
@@ -246,7 +267,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
               />
             ) : null}
           </Row>
-        ) : isHost ? (
+        ) : canManage ? (
           <Row>
             <Button title={t('event.invite')} icon="person-add-outline" style={{ flex: 1 }} onPress={() => router.push(`/event/${e.id}/invite`)} />
             <Button title={t('event.edit')} variant="secondary" onPress={() => router.push(`/event/${e.id}/edit`)} />
@@ -267,6 +288,14 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
           guestSheet
             ? [
                 { label: t('common.viewProfile'), icon: 'person-outline', onPress: () => router.push(`/user/${guestSheet.user_id}`) },
+                // Parties only, host only, someone who hasn't said no.
+                ...(isHost && !official && !canceled && guestSheet.status !== 'declined'
+                  ? [
+                      cohostIds.includes(guestSheet.user_id)
+                        ? { label: t('cohost.remove'), icon: 'star-outline' as const, onPress: () => setCohostChange({ guest: guestSheet, on: false }) }
+                        : { label: t('cohost.make'), icon: 'star' as const, onPress: () => setCohostChange({ guest: guestSheet, on: true }) },
+                    ]
+                  : []),
                 {
                   label: t('event.removeGuest'),
                   icon: 'person-remove-outline',
@@ -277,9 +306,25 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
             : []
         }
       />
+      {cohostChange ? (
+        <ConfirmSheet
+          visible
+          onClose={() => setCohostChange(null)}
+          title={t(cohostChange.on ? 'cohost.makeConfirm' : 'cohost.removeConfirm', { name: cohostChange.guest.profile.display_name })}
+          body={t(cohostChange.on ? 'cohost.makeBody' : 'cohost.removeBody')}
+          cancelLabel={t('common.cancel')}
+          confirmLabel={t(cohostChange.on ? 'cohost.make' : 'cohost.remove')}
+          confirmVariant={cohostChange.on ? 'primary' : 'danger'}
+          busy={setCohost.isPending}
+          error={cohostError}
+          onConfirm={confirmCohost}
+        />
+      ) : null}
+      {canManage ? (
+        <CancelPartyModal eventId={e.id} visible={cancelOpen} onClose={() => setCancelOpen(false)} onCanceled={() => setCancelOpen(false)} />
+      ) : null}
       {isHost ? (
         <>
-          <CancelPartyModal eventId={e.id} visible={cancelOpen} onClose={() => setCancelOpen(false)} onCanceled={() => setCancelOpen(false)} />
           <DeletePartySheet
             eventId={e.id}
             visible={deleteOpen}
@@ -356,18 +401,18 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
                 <PotluckSection
                   eventId={e.id}
                   meId={me.id}
-                  isHost={isHost}
+                  isHost={canManage}
                   hostId={e.host_id}
                   guests={guests.data ?? []}
                   splitEnabled={e.split_bill_enabled}
                 />
 
-                {e.split_bill_enabled ? <BillCard eventId={e.id} meId={me.id} hostId={e.host_id} guests={guests.data ?? []} /> : null}
+                {e.split_bill_enabled ? <BillCard eventId={e.id} meId={me.id} hostId={e.host_id} canManage={canManage} guests={guests.data ?? []} /> : null}
 
                 <TracksSection
                   eventId={e.id}
                   meId={me.id}
-                  isHost={isHost}
+                  isHost={canManage}
                   partyTitle={e.title}
                   requestsEnabled={e.music_requests_enabled !== false}
                   canShare={myRow?.status === 'going' || myRow?.status === 'maybe'}
@@ -402,7 +447,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
               </View>
             ) : null}
 
-            {official && !isHost ? null : (
+            {official && !canManage ? null : (
             <Section
               title={t('event.guests', { n: headcount })}
               action={canInvite ? <Button small variant="ghost" title={t('event.shareLink')} onPress={share} /> : null}>
@@ -428,6 +473,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
                           subtitle={
                             g.user_id === e.host_id ? t('event.host') : `@${g.profile.username}`
                           }
+                          right={!official && cohostIds.includes(g.user_id) ? <Badge label={t('cohost.badge')} color="accent" /> : undefined}
                         />
                       ))}
                     </View>

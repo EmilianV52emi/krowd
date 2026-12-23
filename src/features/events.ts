@@ -469,6 +469,9 @@ export function useEventRealtime(eventId: string | undefined) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_bills', filter }, () =>
         qc.invalidateQueries({ queryKey: ['bill', eventId] }),
       )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'event_cohosts', filter }, () =>
+        qc.invalidateQueries({ queryKey: ['cohosts', eventId] }),
+      )
       .subscribe();
     return () => {
       supabase.removeChannel(channel);

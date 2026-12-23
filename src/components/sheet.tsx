@@ -97,6 +97,7 @@ export function ConfirmSheet({
   busy,
   error,
   onConfirm,
+  confirmVariant = 'danger',
   children,
 }: PropsWithChildren<{
   visible: boolean;
@@ -108,6 +109,8 @@ export function ConfirmSheet({
   busy?: boolean;
   error?: string | null;
   onConfirm: () => void;
+  /** 'danger' (default) for deleting / removing; 'primary' for a positive action. */
+  confirmVariant?: 'danger' | 'primary';
 }>) {
   return (
     <Sheet visible={visible} onClose={busy ? () => {} : onClose}>
@@ -117,7 +120,7 @@ export function ConfirmSheet({
       {error ? <ErrorText message={error} /> : null}
       <Row>
         <Button title={cancelLabel} variant="secondary" style={{ flex: 1 }} disabled={busy} onPress={onClose} />
-        <Button title={confirmLabel} variant="danger" style={{ flex: 1 }} loading={busy} onPress={onConfirm} />
+        <Button title={confirmLabel} variant={confirmVariant} style={{ flex: 1 }} loading={busy} onPress={onConfirm} />
       </Row>
     </Sheet>
   );

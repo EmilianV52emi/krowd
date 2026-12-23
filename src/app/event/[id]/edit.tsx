@@ -5,22 +5,23 @@ import { CancelPartyModal } from '@/components/cancel-party-modal';
 import { EventForm } from '@/components/event-form';
 import { OfficialEventForm } from '@/components/official-event-form';
 import { Button, EmptyState, Loading, Screen } from '@/components/ui';
+import { useCanManage } from '@/features/cohosts';
 import { useEvent, useSaveEvent, type EventInput } from '@/features/events';
 import { useT } from '@/lib/i18n';
 import { errorMessage } from '@/lib/errors';
-import { useMe } from '@/providers/auth-provider';
 
 export default function EditEventScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const t = useT();
-  const me = useMe();
   const event = useEvent(id);
   const save = useSaveEvent();
   const [error, setError] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const access = useCanManage(event.data);
 
-  if (event.isPending) return <Loading />;
-  if (!event.data || event.data.host_id !== me.id) return <EmptyState icon="lock-closed-outline" title={t('eventForm.onlyHost')} />;
+  if (event.isPending || access.loading) return <Loading />;
+  // The host or a co-host (parties only).
+  if (!event.data || !access.canManage) return <EmptyState icon="lock-closed-outline" title={t('eventForm.onlyHost')} />;
   const submit = (input: EventInput) =>
     save.mutate({ id, input }, { onSuccess: () => router.back(), onError: (e) => setError(errorMessage(e)) });
 

@@ -20,6 +20,8 @@ const SERVER: [RegExp, TKey][] = [
   [/^Cancel the party first/, 'error.cancelFirst'],
   [/can't be shared/, 'error.cantShare'],
   [/^Only verified organizers/, 'error.notVerified'],
+  [/^Co-hosts are only for parties/, 'error.cohostParty'],
+  [/^A co-host must be on the guest list/, 'error.cohostGuest'],
   [/^The shopper must be going/, 'error.shopperNotGoing'],
   [/^Whoever paid must be going/, 'error.payerNotGoing'],
   [/^Use a number like/, 'bill.invalidAmount'],

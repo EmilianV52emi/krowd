@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql', '20261224000001_realtime_events.sql', '20261225000001_verified_organizers.sql', '20261226000001_friend_out_notifications.sql', '20261227000001_currency_county.sql', '20261228000001_multi_day_events.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql', '20261224000001_realtime_events.sql', '20261225000001_verified_organizers.sql', '20261226000001_friend_out_notifications.sql', '20261227000001_currency_county.sql', '20261228000001_multi_day_events.sql', '20261229000001_cohosts.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -760,6 +760,42 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
     (await as(U.D, `select 1 from discover_events(44.25, 28.45, 50000, 'Constanța') where id = $1`, [done.id])).length === 0);
   await expectError('the end must come after the start',
     () => as(U.A, `update events set ends_at = starts_at - interval '1 hour' where id = $1`, [fest.id]), 'check');
+}
+
+// --- co-hosts -----------------------------------------------------------------------------------
+{
+  // A and B are no longer friends (unfriended in the groups block); invite B through the code.
+  const [p] = await as(U.A, `insert into events (title, starts_at) values ('Revelion', now() + interval '3 days') returning id, invite_code`);
+  await as(U.B, 'select join_event_by_code($1)', [p.invite_code]);
+  await as(U.D, 'select join_event_by_code($1)', [p.invite_code]);
+  await as(U.B, `select rsvp($1, 'going')`, [p.id]); // a receipt's payer must be going
+  await expectError('a guest cannot make themselves co-host',
+    () => as(U.B, 'insert into event_cohosts (event_id, user_id) values ($1, $2)', [p.id, U.B]), 'row-level security');
+  await expectError('someone not on the list cannot be co-host',
+    () => as(U.A, 'insert into event_cohosts (event_id, user_id) values ($1, $2)', [p.id, U.C]), 'must be on the guest list');
+  await as(U.A, 'insert into event_cohosts (event_id, user_id) values ($1, $2)', [p.id, U.B]);
+  check('the host makes a guest co-host', (await as(U.D, 'select user_id from event_cohosts where event_id = $1', [p.id]))[0]?.user_id === U.B);
+  check('the co-host edits the party', (await as(U.B, `update events set title = 'Revelion 2027' where id = $1 returning 1`, [p.id])).length === 1);
+  check('…adds a "who brings what" category',
+    (await as(U.B, `insert into potluck_items (event_id, name, category) values ($1, 'Drinks', 'drinks') returning id`, [p.id])).length === 1);
+  check('…adds a receipt', (await as(U.B, `insert into event_bills (event_id, total_amount) values ($1, 120) returning id`, [p.id])).length === 1);
+  check('…gets a new invite link', !!(await as(U.B, 'select regenerate_invite_code($1) c', [p.id]))[0].c);
+  check('…removes a guest', (await as(U.B, 'delete from event_guests where event_id = $1 and user_id = $2 returning 1', [p.id, U.D])).length === 1);
+  check('…but never the host', (await as(U.B, 'delete from event_guests where event_id = $1 and user_id = $2 returning 1', [p.id, U.A])).length === 0);
+  check('the co-host cannot delete the party', (await as(U.B, 'delete from events where id = $1 returning 1', [p.id])).length === 0);
+  await expectError('…nor take it over', () => as(U.B, 'update events set host_id = $2 where id = $1', [p.id, U.B]), 'Only the host');
+  await expectError('…nor name other co-hosts',
+    () => as(U.B, 'insert into event_cohosts (event_id, user_id) values ($1, $2)', [p.id, U.B]), 'row-level security');
+  await as(U.B, `select rsvp($1, 'declined')`, [p.id]);
+  check('saying no ends co-hosting', (await as(U.A, 'select 1 from event_cohosts where event_id = $1', [p.id])).length === 0);
+  check('…and the edit rights with it', (await as(U.B, `update events set title = 'x' where id = $1 returning 1`, [p.id])).length === 0);
+
+  // Official events: never co-hosts. C is the verified organizer from the block above.
+  const [off] = await as(U.C, `insert into events (title, starts_at, visibility, event_kind, lat, lng, place_name)
+    values ('Club night', now() + interval '3 days', 'public', 'official_event', 44.43, 26.1, 'Club') returning id`);
+  await as(U.D, 'select join_public_event($1)', [off.id]);
+  await expectError('no co-host on an official event',
+    () => as(U.C, 'insert into event_cohosts (event_id, user_id) values ($1, $2)', [off.id, U.D]), 'only for parties');
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL CHECKS PASSED');
