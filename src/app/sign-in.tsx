@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,6 +12,8 @@ import { MIN_PASSWORD } from '@/features/account';
 import { useLayout } from '@/hooks/use-layout';
 import { useDesign } from '@/hooks/use-theme';
 import { useI18n, type Lang } from '@/lib/i18n';
+import { startOAuth } from '@/lib/oauth';
+import { fetchEnabledProviders, takeOAuthError, type EnabledProviders, type OAuthProvider } from '@/lib/oauth-providers';
 import { pendingNewPassword } from '@/lib/pending-password';
 import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/lib/errors';
@@ -21,6 +23,8 @@ import { errorMessage } from '@/lib/errors';
  * when you forgot your password (then the app asks for a new one) — and, if the project
  * asks for it, the one-time check that a new account's email is really yours.
  */
+const PROVIDER_NAME: Record<OAuthProvider, string> = { google: 'Google', apple: 'Apple' };
+
 type Step = 'signIn' | 'signUp' | 'confirm' | 'forgot' | 'forgotCode';
 
 export default function SignInScreen() {
@@ -39,7 +43,36 @@ export default function SignInScreen() {
   const mismatch = !!confirmPassword && confirmPassword !== password;
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // A provider's error from the redirect we just came back from (cancelled, not configured…).
+  const [error, setError] = useState<string | null>(() => {
+    const e = takeOAuthError();
+    return e ? errorMessage(e) : null;
+  });
+  const [providers, setProviders] = useState<EnabledProviders | null>(null);
+  const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchEnabledProviders().then((p) => active && setProviders(p));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  /** Google / Apple. A provider not switched on in Supabase gets a clear line, never a dead page. */
+  const social = async (provider: OAuthProvider) => {
+    setError(null);
+    if (providers && !providers[provider]) return setError(t('signIn.providerOff', { provider: PROVIDER_NAME[provider] }));
+    setOauthBusy(provider);
+    try {
+      await startOAuth(provider);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      // On the web the page is already leaving; on a phone we're back from the auth browser.
+      setOauthBusy(null);
+    }
+  };
 
   const cleanEmail = email.trim().toLowerCase();
   const validEmail = /\S+@\S+\.\S+/.test(cleanEmail);
@@ -155,13 +188,42 @@ export default function SignInScreen() {
     </View>
   );
 
+  const socialButtons = (
+    <View style={{ gap: Spacing.two }}>
+      <Button
+        title={t('signIn.google')}
+        variant="secondary"
+        icon="logo-google"
+        loading={oauthBusy === 'google'}
+        disabled={!!oauthBusy}
+        onPress={() => social('google')}
+      />
+      <Button
+        title={t('signIn.apple')}
+        variant="secondary"
+        icon="logo-apple"
+        loading={oauthBusy === 'apple'}
+        disabled={!!oauthBusy}
+        onPress={() => social('apple')}
+      />
+      <Row2>
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('signIn.orEmail')}
+        </ThemedText>
+      </Row2>
+    </View>
+  );
+
   const emailField = (
     <TextField
       label={t('signIn.email')}
       placeholder={t('signIn.emailPlaceholder')}
       autoCapitalize="none"
+      autoCorrect={false}
       autoComplete="email"
+      textContentType="emailAddress"
       keyboardType="email-address"
+      inputMode="email"
       value={email}
       onChangeText={setEmail}
     />
@@ -218,10 +280,12 @@ export default function SignInScreen() {
         return (
           <View style={styles.form}>
             {heading(t('signIn.welcomeBack'))}
+            {socialButtons}
             {emailField}
             <PasswordField
               label={t('signIn.password')}
               autoComplete="current-password"
+              textContentType="password"
               value={password}
               onChangeText={setPassword}
               onSubmitEditing={signIn}
@@ -236,10 +300,12 @@ export default function SignInScreen() {
         return (
           <View style={styles.form}>
             {heading(t('signIn.createTitle'))}
+            {socialButtons}
             {emailField}
             <PasswordField
               label={t('signIn.password')}
               autoComplete="new-password"
+              textContentType="newPassword"
               value={password}
               onChangeText={setPassword}
             />
@@ -249,6 +315,7 @@ export default function SignInScreen() {
             <PasswordField
               label={t('signIn.confirmPassword')}
               autoComplete="new-password"
+              textContentType="newPassword"
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               onSubmitEditing={signUp}
@@ -328,7 +395,9 @@ export default function SignInScreen() {
             { paddingBottom: Math.max(48, insets.bottom + Spacing.five) },
           ]}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag">
+          // Phone only. On the web react-native-web blurs the field on ANY scroll — including the one that
+          // brings the email field into view when it's tapped — so the keyboard closed right after opening.
+          keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}>
           {languageSwitch}
           {brand}
           {form}

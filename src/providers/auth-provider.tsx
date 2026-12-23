@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, type PropsWithChildren 
 
 import { sessionIdOf, touchDevice } from '@/features/account';
 import { useI18n } from '@/lib/i18n';
+import { consumeOAuthRedirect } from '@/lib/oauth';
 import { registerForPush } from '@/lib/push';
 import { supabase, unwrap } from '@/lib/supabase';
 import type { Profile } from '@/lib/types';
@@ -26,10 +27,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const userId = session?.user.id ?? null;
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setSessionLoaded(true);
-    });
+    // Back from Google / Apple on the web: store that session first, so the app opens on Home
+    // (or onboarding) instead of flashing the sign-in screen.
+    consumeOAuthRedirect()
+      .catch(() => false)
+      .then((signedIn) => {
+        // Fresh profile for whoever just signed in.
+        if (signedIn) qc.invalidateQueries({ queryKey: ['profile'] });
+        return supabase.auth.getSession();
+      })
+      .then(({ data }) => {
+        setSession(data.session);
+        setSessionLoaded(true);
+      });
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
       setSession(s);
       if (!s) qc.clear();

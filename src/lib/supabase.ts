@@ -12,6 +12,10 @@ if (!url || !key) {
   );
 }
 
+/** For the few direct calls to Supabase Auth (e.g. which sign-in providers are on). */
+export const SUPABASE_URL = url;
+export const SUPABASE_KEY = key;
+
 export const supabase = createClient(url, key, {
   auth: {
     // undefined during web static rendering (no window); supabase-js then keeps the session in memory

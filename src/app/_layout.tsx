@@ -178,6 +178,8 @@ function RootNavigator() {
 
         {/* Reachable signed-out too; it stashes the code and sends you to sign in. */}
         <Stack.Screen name="join/[code]" options={{ title: t('join.title') }} />
+        {/* Phone OAuth return link (Google / Apple); it only redirects home. */}
+        <Stack.Screen name="auth-callback" options={{ headerShown: false }} />
       </Stack>
     </ThemeProvider>
   );
