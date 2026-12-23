@@ -1,3 +1,5 @@
+import type { Currency } from '@/lib/currency';
+
 // Domain types mirroring supabase/migrations. Once you have a hosted project,
 // `npx supabase gen types typescript --linked > src/lib/database.types.ts`
 // can replace these with generated ones.
@@ -66,6 +68,10 @@ export type PartyEvent = {
   area: string | null;
   /** null = free. */
   ticket_price: number | null;
+  /** The ticket price's currency (RON unless the host picked another). */
+  currency?: Currency;
+  /** County name as in constants/counties ("Constanța"), so Discover shows a whole county. */
+  county?: string | null;
   /** The venue's photo from PYPA's venue database; `cover_url` (the host's own banner) wins when set. */
   place_photo_url: string | null;
   /** The place is a business, so its name and photo may show before joining. */
@@ -88,7 +94,18 @@ export type EventKind = 'party' | 'official_event';
 /** An official / featured event on Home's Recommended rail. */
 export type RecommendedEvent = Pick<
   PartyEvent,
-  'id' | 'title' | 'starts_at' | 'place_name' | 'area' | 'cover_url' | 'place_photo_url' | 'ticket_price' | 'ticket_url' | 'is_featured'
+  | 'id'
+  | 'title'
+  | 'starts_at'
+  | 'place_name'
+  | 'area'
+  | 'county'
+  | 'cover_url'
+  | 'place_photo_url'
+  | 'ticket_price'
+  | 'currency'
+  | 'ticket_url'
+  | 'is_featured'
 > & { host: Pick<Profile, 'id' | 'display_name' | 'is_verified_organizer'> | null };
 
 /** A public party as listed on Discover — no address, location rounded to ~1 km. */
@@ -111,6 +128,8 @@ export type DiscoverEvent = {
   venue_name: string | null;
   banner_url: string | null;
   ticket_price: number | null;
+  county?: string | null;
+  currency?: Currency;
 };
 
 export type PublicEventPreview = Omit<DiscoverEvent, 'distance_m' | 'joined'> & { description: string | null };

@@ -2,14 +2,18 @@ import { useState } from 'react';
 import { Switch, View } from 'react-native';
 
 import { BannerField } from '@/components/banner-field';
+import { CountyField } from '@/components/county-field';
+import { CurrencyPicker } from '@/components/currency-picker';
 import { DateTimeField } from '@/components/date-time-field';
 import { PlaceField } from '@/components/place-field';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ErrorText, FieldLabel, Row, Section, Segmented, TextField } from '@/components/ui';
+import { countyAt } from '@/constants/counties';
 import { Spacing } from '@/constants/theme';
 import type { EventInput } from '@/features/events';
 import { BRING_PRESETS } from '@/features/potluck';
 import { useTheme } from '@/hooks/use-theme';
+import { preferredCurrency, type Currency } from '@/lib/currency';
 import { useT, type TKey } from '@/lib/i18n';
 import type { BringMode, EventVisibility, PartyEvent, Place, PotluckCategory } from '@/lib/types';
 
@@ -70,6 +74,10 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
   );
   const [cover, setCover] = useState<string | null>(initial?.cover_url ?? null);
   const [price, setPrice] = useState(initial?.ticket_price != null ? String(initial.ticket_price) : '');
+  const [currency, setCurrency] = useState<Currency>(() => initial?.currency ?? preferredCurrency());
+  const [county, setCounty] = useState<string | null>(
+    () => initial?.county ?? (initial?.lat != null && initial.lng != null ? (countyAt(initial.lat, initial.lng)?.name ?? null) : null),
+  );
   const [visibility, setVisibility] = useState<EventVisibility>(initial?.visibility ?? 'private');
   const [area, setArea] = useState(initial?.area ?? '');
   const [capacity, setCapacity] = useState<number | null>(initial?.capacity ?? null);
@@ -87,6 +95,9 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
   const pickPlace = (p: Place) => {
     setPlace(p);
     if (!area.trim() && p.city) setArea(p.city);
+    // Mamaia, Costinești, 23 August… → Constanța: worked out offline from the map point.
+    const c = countyAt(p.lat, p.lng);
+    if (c) setCounty(c.name);
   };
 
   const submit = () =>
@@ -109,6 +120,8 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
         capacity: isPublic ? capacity : null,
         area: area.trim() || place?.city || null,
         ticket_price: ticketPrice,
+        currency,
+        county,
         cover_url: cover,
         place_photo_url: place?.photoUrl ?? null,
         venue_public: !!place?.isVenue,
@@ -144,15 +157,23 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
 
       <BannerField cover={cover} placePhoto={place?.isVenue ? (place.photoUrl ?? null) : null} title={title} onChange={setCover} />
 
-      <TextField
-        label={t('eventForm.price')}
-        placeholder={t('eventForm.pricePlaceholder')}
-        keyboardType="decimal-pad"
-        value={price}
-        onChangeText={setPrice}
-        maxLength={9}
-        error={priceInvalid ? t('eventForm.priceInvalid') : null}
-      />
+      <Row style={{ alignItems: 'flex-start' }}>
+        <View style={{ flex: 1 }}>
+          <TextField
+            label={t('eventForm.price')}
+            placeholder={t('eventForm.pricePlaceholder')}
+            keyboardType="decimal-pad"
+            value={price}
+            onChangeText={setPrice}
+            maxLength={9}
+            error={priceInvalid ? t('eventForm.priceInvalid') : null}
+          />
+        </View>
+        <View style={{ gap: Spacing.two }}>
+          <FieldLabel>{t('currency.label')}</FieldLabel>
+          <CurrencyPicker value={currency} onChange={setCurrency} />
+        </View>
+      </Row>
 
       <View style={{ gap: Spacing.two }}>
         <FieldLabel>{t('eventForm.who')}</FieldLabel>
@@ -178,6 +199,7 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
             onChangeText={setArea}
             maxLength={80}
           />
+          <CountyField value={county} onChange={setCounty} />
           <View style={{ gap: Spacing.two }}>
             <FieldLabel>{t('eventForm.capacity')}</FieldLabel>
             <Row style={{ flexWrap: 'wrap' }}>

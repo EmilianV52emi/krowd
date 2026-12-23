@@ -30,7 +30,7 @@ const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').t
 function searchText(p: Post) {
   const parts =
     p.kind === 'party'
-      ? [p.event.title, p.event.theme, p.event.venue_name, p.event.area, p.event.host_name]
+      ? [p.event.title, p.event.theme, p.event.venue_name, p.event.area, p.event.county, p.event.host_name]
       : [p.outing.venue_name, p.outing.city, p.outing.address, p.outing.author_name, p.outing.author_username, p.outing.message];
   return fold(parts.filter(Boolean).join(' '));
 }
@@ -74,18 +74,25 @@ export default function DiscoverScreen() {
 
   const circle = county ? countyCircle(county) : null;
   const radius = circle ? Math.min(circle.radiusM, MAX_RADIUS) : 0;
-  const parties = useDiscoverEvents(circle?.center ?? null, radius);
+  const parties = useDiscoverEvents(circle?.center ?? null, radius, county?.name ?? null);
   const nearby = useNearbyOutings(circle?.center ?? null, radius);
   const feed = useFeedOutings();
 
   const inCounty = (lat: number, lng: number) => !!county && countyAt(lat, lng)?.id === county.id;
+  // Parties carry their county ("Constanța" = Mamaia, Costinești, Vama Veche…). Older ones without it
+  // fall back to the map point, or the town name mentioning the county.
+  const partyInCounty = (e: DiscoverEvent) =>
+    !!county &&
+    (e.county
+      ? fold(e.county) === fold(county.name)
+      : inCounty(e.approx_lat, e.approx_lng) || (!!e.area && fold(e.area).includes(fold(county.name))));
 
   // Friends' + public outings (de-duplicated) and public parties in the county and dates, soonest first.
   const outings = new Map<string, OutingCard>();
   for (const o of [...(feed.data ?? []), ...(nearby.data ?? [])]) outings.set(o.id, o);
   const posts: Post[] = [
     ...(parties.data ?? [])
-      .filter((e) => inCounty(e.approx_lat, e.approx_lng) && inRange(e.starts_at, range))
+      .filter((e) => partyInCounty(e) && inRange(e.starts_at, range))
       .map((event) => ({ kind: 'party' as const, at: event.starts_at, event })),
     ...[...outings.values()]
       .filter((o) => inCounty(o.lat, o.lng) && inRange(o.starts_at, range))

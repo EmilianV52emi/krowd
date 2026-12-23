@@ -1,3 +1,4 @@
+import type { Currency } from '@/lib/currency';
 import { currentLang, localeTag, translate } from '@/lib/i18n';
 
 // Formatters follow the app language (RO/EN); times are always 24h.
@@ -86,8 +87,13 @@ export function feedWhen(iso: string | Date) {
 }
 
 /** "50 lei", "49,90 lei", or "Free" / "Gratis" when there's no price. */
-export function formatPrice(price: number | null | undefined) {
+/** "60 lei", "€70", "$25", "£30" (each event's own currency); 0 / none → "Free". */
+export function formatPrice(price: number | null | undefined, currency: Currency = 'RON') {
   if (price == null || Number(price) === 0) return translate(currentLang(), 'feed.free');
-  const n = new Intl.NumberFormat(localeTag(), { maximumFractionDigits: 2 }).format(Number(price));
-  return `${n} lei`;
+  if (currency === 'RON') return `${new Intl.NumberFormat(localeTag(), { maximumFractionDigits: 2 }).format(Number(price))} lei`;
+  try {
+    return new Intl.NumberFormat(localeTag(), { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(price));
+  } catch {
+    return `${Number(price)} ${currency}`;
+  }
 }

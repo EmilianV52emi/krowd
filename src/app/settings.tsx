@@ -8,6 +8,7 @@ import { availableDesigns, Designs, Spacing, type DesignId } from '@/constants/t
 import { createVerifier, deleteAccount, MIN_PASSWORD, savePassword, useRevokeSession, useSessions, useSignOutOthers, type DeviceSession } from '@/features/account';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
+import { CURRENCIES, preferredCurrency, setPreferredCurrency, type Currency } from '@/lib/currency';
 import { timeAgo } from '@/lib/format';
 import { useI18n, useT, type LangSetting } from '@/lib/i18n';
 import { usePreferences, type AppearanceSetting } from '@/lib/preferences';
@@ -74,6 +75,10 @@ export default function SettingsScreen() {
                   { value: 'system', label: t('settings.appearance.system') },
                 ]}
               />
+            </Section>
+
+            <Section title={t('settings.currency')}>
+              <CurrencySetting />
             </Section>
 
             <Section title={t('settings.notifications')}>
@@ -587,6 +592,27 @@ function Devices() {
           {t('settings.onlyThis')}
         </ThemedText>
       )}
+    </View>
+  );
+}
+
+/** Default ticket currency for new events: the phone's until changed here. */
+function CurrencySetting() {
+  const t = useT();
+  const [value, setValue] = useState<Currency>(preferredCurrency);
+  return (
+    <View style={{ gap: Spacing.two }}>
+      <Segmented<Currency>
+        value={value}
+        onChange={(c) => {
+          setValue(c);
+          setPreferredCurrency(c);
+        }}
+        options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+      />
+      <ThemedText type="small" themeColor="textSecondary">
+        {t('settings.currencyHelp')}
+      </ThemedText>
     </View>
   );
 }

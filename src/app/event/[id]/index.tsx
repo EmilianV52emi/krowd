@@ -85,7 +85,7 @@ function PublicPreview({ id }: { id: string }) {
       {p.banner_url ? <Banner uri={p.banner_url} /> : null}
       <View style={{ gap: Spacing.three }}>
         <ThemedText type="label" themeColor="primary">
-          {ticketLine(p.starts_at)} · {formatPrice(p.ticket_price)}
+          {ticketLine(p.starts_at)} · {formatPrice(p.ticket_price, p.currency)}
         </ThemedText>
         <ThemedText type="display">{p.title}</ThemedText>
         <Row>
@@ -301,7 +301,11 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
             <View style={{ gap: Spacing.three }}>
               <ThemedText type="label" themeColor="primary">
                 {ticketLine(e.starts_at)}
-                {official ? ` · ${ticketPriceLabel(e.ticket_price, t)}` : e.ticket_price != null ? ` · ${formatPrice(e.ticket_price)}` : ''}
+                {official
+                  ? ` · ${ticketPriceLabel(e.ticket_price, t, e.currency)}`
+                  : e.ticket_price != null
+                    ? ` · ${formatPrice(e.ticket_price, e.currency)}`
+                    : ''}
               </ThemedText>
               <ThemedText type="display">{e.title}</ThemedText>
               <Row>

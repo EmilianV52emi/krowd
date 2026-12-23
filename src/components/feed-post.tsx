@@ -13,6 +13,7 @@ import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
 import type { SharedPost } from '@/features/share';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme, useThemeFonts } from '@/hooks/use-theme';
+import type { Currency } from '@/lib/currency';
 import { feedWhen, formatDistance, formatPrice, ticketDate } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { DiscoverEvent, OutingCard } from '@/lib/types';
@@ -44,6 +45,7 @@ type PostProps = {
   count: number;
   /** Parties only; outings have no ticket. */
   price?: number | null;
+  currency?: Currency;
   /** Spots left / full / going — the first thing under the author's name. */
   status?: { label: string; color: ThemeColor };
   /** What the share button sends. */
@@ -56,7 +58,7 @@ type PostProps = {
  * One Discover post, Instagram-style. The header carries everything that tells posts apart —
  * who, what (party / venue / "Who's in?"), spots left, where — then the banner with who/when/price.
  */
-export function FeedPost({ path, banner, title, subtitle, authorName, authorAvatar, placeLine, startsAt, count, price, status, post, venueName }: PostProps) {
+export function FeedPost({ path, banner, title, subtitle, authorName, authorAvatar, placeLine, startsAt, count, price, currency, status, post, venueName }: PostProps) {
   const styles = useDesignStyles(makeStyles);
   const t = useT();
   const theme = useTheme();
@@ -158,7 +160,7 @@ export function FeedPost({ path, banner, title, subtitle, authorName, authorAvat
           <View style={styles.pill}>
             <ThemedText type="mono" style={styles.pillText}>
               {feedWhen(startsAt)}
-              {price !== undefined ? ` · ${formatPrice(price)}` : ''}
+              {price !== undefined ? ` · ${formatPrice(price, currency)}` : ''}
             </ThemedText>
           </View>
         </View>
@@ -186,10 +188,14 @@ export function PartyPost({ event }: { event: DiscoverEvent }) {
       subtitle={event.theme ? t('card.theme', { theme: event.theme }) : null}
       authorName={event.host_name}
       authorAvatar={event.host_avatar}
-      placeLine={[event.venue_name ?? event.area, formatDistance(event.distance_m)].filter(Boolean).join(' · ')}
+      // "Costinești · Constanța · 12 km": the exact town, then the county (when it says something new).
+      placeLine={[event.venue_name ?? event.area, event.county !== (event.venue_name ?? event.area) ? event.county : null, formatDistance(event.distance_m)]
+        .filter(Boolean)
+        .join(' · ')}
       startsAt={event.starts_at}
       count={event.going_count}
       price={event.ticket_price}
+      currency={event.currency}
       venueName={event.venue_name}
       status={
         event.joined

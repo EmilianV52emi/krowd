@@ -2,13 +2,17 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { BannerField } from '@/components/banner-field';
+import { CountyField } from '@/components/county-field';
+import { CurrencyPicker } from '@/components/currency-picker';
 import { DateTimeField } from '@/components/date-time-field';
 import { PlaceField } from '@/components/place-field';
 import { ThemedText } from '@/components/themed-text';
-import { Button, ErrorText, Row, TextField } from '@/components/ui';
+import { Button, ErrorText, FieldLabel, Row, TextField } from '@/components/ui';
 import { VerifiedBadge } from '@/components/verified-badge';
+import { countyAt } from '@/constants/counties';
 import { Spacing } from '@/constants/theme';
 import type { EventInput } from '@/features/events';
+import { preferredCurrency, type Currency } from '@/lib/currency';
 import { useT } from '@/lib/i18n';
 import { isTicketUrl } from '@/lib/tickets';
 import type { PartyEvent, Place } from '@/lib/types';
@@ -62,6 +66,17 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
   const [cover, setCover] = useState<string | null>(initial?.cover_url ?? null);
   const [price, setPrice] = useState(initial?.ticket_price != null ? String(initial.ticket_price) : '');
   const [ticketUrl, setTicketUrl] = useState(initial?.ticket_url ?? '');
+  const [currency, setCurrency] = useState<Currency>(() => initial?.currency ?? preferredCurrency());
+  const [county, setCounty] = useState<string | null>(
+    () => initial?.county ?? (initial?.lat != null && initial.lng != null ? (countyAt(initial.lat, initial.lng)?.name ?? null) : null),
+  );
+
+  const pickPlace = (p: Place) => {
+    setPlace(p);
+    // Mamaia, Costinești, 23 August… → Constanța: worked out offline from the map point.
+    const c = countyAt(p.lat, p.lng);
+    if (c) setCounty(c.name);
+  };
 
   const ticketPrice = parsePrice(price);
   const priceInvalid = Number.isNaN(ticketPrice);
@@ -87,6 +102,8 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
       visibility: 'public',
       capacity: null,
       ticket_price: ticketPrice,
+      currency,
+      county,
       ticket_url: link || null,
       event_kind: 'official_event',
       cover_url: cover,
@@ -107,7 +124,8 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
 
       <TextField label={t('eventForm.name')} placeholder={t('eventForm.namePlaceholder')} value={title} onChangeText={setTitle} maxLength={80} />
       <DateTimeField label={t('eventForm.starts')} value={startsAt} onChange={setStartsAt} minimumDate={initial ? undefined : now} />
-      <PlaceField label={t('eventForm.where')} value={place} onChange={setPlace} placeholder={t('eventForm.wherePlaceholder')} />
+      <PlaceField label={t('eventForm.where')} value={place} onChange={pickPlace} placeholder={t('eventForm.wherePlaceholder')} />
+      <CountyField value={county} onChange={setCounty} />
 
       <TextField
         label={t('eventForm.details')}
@@ -118,15 +136,23 @@ export function OfficialEventForm({ initial, submitLabel, busy, error, onSubmit 
         maxLength={1000}
       />
 
-      <TextField
-        label={t('eventForm.price')}
-        placeholder={t('official.pricePlaceholder')}
-        keyboardType="decimal-pad"
-        value={price}
-        onChangeText={setPrice}
-        maxLength={9}
-        error={priceInvalid ? t('eventForm.priceInvalid') : null}
-      />
+      <Row style={{ alignItems: 'flex-start' }}>
+        <View style={{ flex: 1 }}>
+          <TextField
+            label={t('eventForm.price')}
+            placeholder={t('official.pricePlaceholder')}
+            keyboardType="decimal-pad"
+            value={price}
+            onChangeText={setPrice}
+            maxLength={9}
+            error={priceInvalid ? t('eventForm.priceInvalid') : null}
+          />
+        </View>
+        <View style={{ gap: Spacing.two }}>
+          <FieldLabel>{t('currency.label')}</FieldLabel>
+          <CurrencyPicker value={currency} onChange={setCurrency} />
+        </View>
+      </Row>
 
       <View style={{ gap: Spacing.one }}>
         <TextField

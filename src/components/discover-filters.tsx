@@ -211,7 +211,8 @@ export function CountySheet({
   located: County | null;
   onClose: () => void;
   onPick: (c: County) => void;
-  onUseLocation: () => void;
+  /** Discover only: "use where I am". Left out in forms. */
+  onUseLocation?: () => void;
 }) {
   const styles = useDesignStyles(makeStyles);
   const t = useT();
@@ -239,16 +240,20 @@ export function CountySheet({
   return (
     <Sheet visible={visible} title={t('discover.chooseCounty')} onClose={onClose}>
       <TextField placeholder={t('discover.searchCounty')} value={q} onChangeText={setQ} autoCorrect={false} />
-      <Pressable
-        accessibilityRole="button"
-        onPress={onUseLocation}
-        style={({ pressed }) => [styles.countyRow, { opacity: pressed ? 0.7 : 1 }]}>
-        <Icon name="navigate-outline" color="primary" />
-        <ThemedText type="bold" themeColor="primary" style={{ flex: 1 }}>
-          {located ? t('discover.useMyLocationIn', { county: located.name }) : t('discover.useMyLocation')}
-        </ThemedText>
-      </Pressable>
-      <Divider />
+      {onUseLocation ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onUseLocation}
+            style={({ pressed }) => [styles.countyRow, { opacity: pressed ? 0.7 : 1 }]}>
+            <Icon name="navigate-outline" color="primary" />
+            <ThemedText type="bold" themeColor="primary" style={{ flex: 1 }}>
+              {located ? t('discover.useMyLocationIn', { county: located.name }) : t('discover.useMyLocation')}
+            </ThemedText>
+          </Pressable>
+          <Divider />
+        </>
+      ) : null}
       <ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
         {list.map(row)}
       </ScrollView>

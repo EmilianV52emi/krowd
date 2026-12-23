@@ -11,6 +11,7 @@ import { Gutter, Radius, Spacing } from '@/constants/theme';
 import { useRecommendedEvents } from '@/features/events';
 import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme } from '@/hooks/use-theme';
+import type { Currency } from '@/lib/currency';
 import { formatPrice, ticketLine } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { isTicketUrl, openTicketUrl } from '@/lib/tickets';
@@ -21,9 +22,9 @@ const CREAM = '#F1E9DA';
 const PILL = 'rgba(14,17,32,0.84)';
 const CARD_WIDTH = 264;
 
-/** "60 lei" → "From 60 lei"; free stays "Free". */
-export function ticketPriceLabel(price: number | null | undefined, t: ReturnType<typeof useT>) {
-  return price == null || Number(price) === 0 ? formatPrice(price) : t('official.from', { price: formatPrice(price) });
+/** "60 lei" → "From 60 lei", "€70" → "From €70"; free stays "Free". */
+export function ticketPriceLabel(price: number | null | undefined, t: ReturnType<typeof useT>, currency?: Currency) {
+  return price == null || Number(price) === 0 ? formatPrice(price) : t('official.from', { price: formatPrice(price, currency) });
 }
 
 /** Home: official events from verified organizers, as a row of posters. Renders nothing when there are none. */
@@ -89,12 +90,12 @@ function PosterCard({ event: e }: { event: RecommendedEvent }) {
         </ThemedText>
         {e.place_name || e.area ? (
           <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-            {e.place_name ?? e.area}
+            {[e.place_name ?? e.area, e.county !== (e.place_name ?? e.area) ? e.county : null].filter(Boolean).join(' · ')}
           </ThemedText>
         ) : null}
         <Row style={{ justifyContent: 'space-between', marginTop: Spacing.one }}>
           <ThemedText type="mono" themeColor="textSecondary" numberOfLines={1} style={{ flex: 1 }}>
-            {ticketPriceLabel(e.ticket_price, t)}
+            {ticketPriceLabel(e.ticket_price, t, e.currency)}
           </ThemedText>
           {isTicketUrl(e.ticket_url) ? (
             <Button

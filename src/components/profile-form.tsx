@@ -9,7 +9,8 @@ import { Spacing } from '@/constants/theme';
 import { useSaveProfile, usernameInvalid } from '@/features/profile';
 import { useT } from '@/lib/i18n';
 import { uploadPhoto } from '@/lib/photos';
-import type { Profile } from '@/lib/types';
+import type { Profile } from '@/lib/types';
+
 import { errorMessage } from '@/lib/errors';
 
 type Props = { userId: string; initial?: Profile | null; submitLabel: string; onSaved?: () => void };
@@ -109,12 +110,12 @@ export function ProfileForm({ userId, initial, submitLabel, onSaved }: Props) {
       <Section title={t('profileForm.music')}>
         <Row style={{ flexWrap: 'wrap' }}>
           {GENRES.map((g) => {
-            const rank = genres.indexOf(g);
-            const on = rank >= 0;
+            // The order picked still counts (first = favourite); it just isn't shown, so chips keep their size.
+            const on = genres.includes(g);
             return (
               <Chip
                 key={g}
-                label={on ? `${rank + 1}. ${g}` : g}
+                label={g}
                 selected={on}
                 onPress={() => setGenres(on ? genres.filter((x) => x !== g) : [...genres, g])}
               />

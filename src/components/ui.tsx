@@ -464,10 +464,8 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
         },
       ]}>
       {icon ? <Icon name={icon} size={14} color={selected ? 'background' : 'textSecondary'} /> : null}
-      <ThemedText
-        type="small"
-        themeColor={selected ? 'background' : 'text'}
-        style={{ fontFamily: selected ? fonts.sansSemiBold : fonts.sans }}>
+      {/* Same font either way: only the colours change, so a chip never changes size when tapped. */}
+      <ThemedText type="small" themeColor={selected ? 'background' : 'text'} style={{ fontFamily: fonts.sans }}>
         {label}
       </ThemedText>
     </Pressable>

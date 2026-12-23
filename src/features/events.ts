@@ -80,7 +80,7 @@ export function useRecommendedEvents() {
       const { data, error } = await supabase
         .from('events')
         .select(
-          'id, title, starts_at, place_name, area, cover_url, place_photo_url, ticket_price, ticket_url, is_featured, host:profiles!events_host_id_fkey(id, display_name, is_verified_organizer)',
+          'id, title, starts_at, place_name, area, county, cover_url, place_photo_url, ticket_price, currency, ticket_url, is_featured, host:profiles!events_host_id_fkey(id, display_name, is_verified_organizer)',
         )
         .eq('visibility', 'public')
         .is('canceled_at', null)
@@ -138,7 +138,7 @@ export type EventInput = Pick<
   | 'music_requests_enabled'
 > &
   // Only the "Post event" form (verified organizers) sends these.
-  Partial<Pick<PartyEvent, 'event_kind' | 'ticket_url'>>;
+  Partial<Pick<PartyEvent, 'event_kind' | 'ticket_url' | 'currency' | 'county'>>;
 
 // -----------------------------------------------------------------------------
 // One party shows up in three caches: its page (['event', id]), Home
@@ -185,13 +185,22 @@ export function useSaveEvent() {
         id
           ? supabase.from('events').update(row).eq('id', id).select('*').single()
           : supabase.from('events').insert(row).select('*').single();
-      let res = await run(input);
-      // "Guests can suggest songs" is a nice-to-have: if its column isn't in the database yet
-      // (20261221000004_music_requests.sql not run), save the party without it instead of failing.
-      if (res.error && isMissingColumn(res.error, 'music_requests_enabled')) {
-        console.warn('[events] music_requests_enabled missing, saved without it. Run supabase/migrations/20261221000004_music_requests.sql', res.error);
-        const { music_requests_enabled: _skip, ...rest } = input;
-        res = await run(rest);
+      // Nice-to-have columns whose migration may not have run yet: save the party without them
+      // instead of failing. music_requests_enabled → 20261221000004_music_requests.sql,
+      // currency / county → 20261227000001_currency_county.sql (then it's in lei, without a county).
+      let row: Partial<EventInput> = input;
+      let res = await run(row);
+      for (let i = 0; i < 2 && res.error; i++) {
+        if (isMissingColumn(res.error, 'music_requests_enabled')) {
+          console.warn('[events] music_requests_enabled missing, saved without it. Run supabase/migrations/20261221000004_music_requests.sql', res.error);
+          const { music_requests_enabled: _skip, ...rest } = row;
+          row = rest;
+        } else if (isMissingColumn(res.error, 'currency') || isMissingColumn(res.error, 'county')) {
+          console.warn('[events] currency/county missing, saved without them. Run supabase/migrations/20261227000001_currency_county.sql', res.error);
+          const { currency: _c, county: _k, ...rest } = row;
+          row = rest;
+        } else break;
+        res = await run(row);
       }
       return unwrap(res) as PartyEvent;
     },
@@ -345,15 +354,24 @@ export function useRegenerateInvite(eventId: string) {
 }
 
 /** Public parties near me (Discover). */
-export function useDiscoverEvents(coords: Coords | null, radiusM: number) {
+export function useDiscoverEvents(coords: Coords | null, radiusM: number, county: string | null = null) {
   // Round so tiny GPS jitter doesn't refetch.
   const lat = coords ? Math.round(coords.lat * 1000) / 1000 : null;
   const lng = coords ? Math.round(coords.lng * 1000) / 1000 : null;
   return useQuery({
-    queryKey: ['discover-events', lat, lng, radiusM],
+    queryKey: ['discover-events', lat, lng, radiusM, county],
     enabled: lat != null && lng != null,
-    queryFn: async () =>
-      unwrap(await supabase.rpc('discover_events', { p_lat: lat, p_lng: lng, p_radius_m: radiusM })) as DiscoverEvent[],
+    queryFn: async () => {
+      const base = { p_lat: lat, p_lng: lng, p_radius_m: radiusM };
+      // p_county: the whole county, not only what's within 50 km of its middle.
+      let res = await supabase.rpc('discover_events', county ? { ...base, p_county: county } : base);
+      // Before 20261227000001_currency_county.sql runs, the function has no p_county: use the distance only.
+      if (res.error && county && (res.error.code === 'PGRST202' || /p_county/.test(res.error.message))) {
+        console.warn('[events] discover_events has no p_county yet. Run supabase/migrations/20261227000001_currency_county.sql', res.error);
+        res = await supabase.rpc('discover_events', base);
+      }
+      return unwrap(res) as DiscoverEvent[];
+    },
     refetchInterval: 60_000,
   });
 }
