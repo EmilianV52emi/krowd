@@ -261,6 +261,10 @@ await expectError("B cannot add people to A's group",
 await as(U.A, 'select remove_friend($1)', [U.B]);
 check('unfriending takes B out of the group',
   (await as(U.A, 'select count(*)::int n from friend_group_members where group_id = $1', [grp.id]))[0].n === 0);
+check("B cannot delete A's group (0 rows, which the app reports as an error)",
+  (await as(U.B, 'delete from friend_groups where id = $1 returning id', [grp.id])).length === 0);
+check('the creator deletes their group',
+  (await as(U.A, 'delete from friend_groups where id = $1 returning id', [grp.id])).length === 1);
 
 // --- feed: banner + price ------------------------------------------------------
 await db.query(`update events set place_name = 'Interbelic', place_photo_url = 'https://img/interbelic.jpg',

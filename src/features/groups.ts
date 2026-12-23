@@ -73,7 +73,11 @@ export function useSetGroupMembers(groupId: string) {
 export function useDeleteGroup() {
   const onSuccess = useInvalidate();
   return useMutation({
-    mutationFn: async (groupId: string) => unwrap(await supabase.from('friend_groups').delete().eq('id', groupId)),
+    mutationFn: async (groupId: string) => {
+      // RLS turns a refused delete into "0 rows", not an error: ask for the row back and say so.
+      const rows = unwrap(await supabase.from('friend_groups').delete().eq('id', groupId).select('id'));
+      if (!rows?.length) throw new Error('Not allowed: this group was not deleted');
+    },
     onSuccess,
   });
 }

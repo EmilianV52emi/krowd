@@ -1,9 +1,10 @@
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { FriendPicker } from '@/components/friend-picker';
 import { GROUP_FILL } from '@/components/group-tile';
+import { ConfirmSheet } from '@/components/sheet';
 import { Button, EmptyState, ErrorText, FieldLabel, IconButton, Loading, Row, Screen, Section, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { GROUP_COLORS, useCreateGroup, useDeleteGroup, useFriendGroups, useSetGroupMembers, useUpdateGroup } from '@/features/groups';
@@ -42,6 +43,9 @@ function GroupForm({ group }: { group?: FriendGroup }) {
   const [color, setColor] = useState<FriendGroupColor>(group?.color ?? 'amber');
   const [members, setMembersState] = useState<string[]>(group?.member_ids ?? []);
   const [error, setError] = useState<string | null>(null);
+  // Our own confirm sheet: Alert.alert with buttons does nothing on the web.
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const busy = create.isPending || update.isPending || setMembers.isPending;
 
   const save = async () => {
@@ -59,12 +63,23 @@ function GroupForm({ group }: { group?: FriendGroup }) {
     }
   };
 
-  const confirmDelete = () =>
-    group &&
-    Alert.alert(t('groups.deleteConfirm', { name: group.name }), t('groups.deleteBody'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      { text: t('common.remove'), style: 'destructive', onPress: () => del.mutate(group.id, { onSuccess: () => router.back() }) },
-    ]);
+  const confirmDelete = () => {
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const deleteGroup = () => {
+    if (!group) return;
+    setDeleteError(null);
+    // useDeleteGroup refreshes the groups list; the error stays on the sheet, never swallowed.
+    del.mutate(group.id, {
+      onSuccess: () => {
+        setDeleteOpen(false);
+        router.back();
+      },
+      onError: (e) => setDeleteError(errorMessage(e)),
+    });
+  };
 
   return (
     <Screen
@@ -85,6 +100,19 @@ function GroupForm({ group }: { group?: FriendGroup }) {
           headerRight: group ? () => <IconButton name="trash-outline" label={t('groups.delete')} onPress={confirmDelete} /> : undefined,
         }}
       />
+      {group ? (
+        <ConfirmSheet
+          visible={deleteOpen}
+          onClose={() => setDeleteOpen(false)}
+          title={t('groups.deleteConfirm', { name: group.name })}
+          body={t('groups.deleteBody')}
+          cancelLabel={t('common.cancel')}
+          confirmLabel={t('groups.delete')}
+          busy={del.isPending}
+          error={deleteError}
+          onConfirm={deleteGroup}
+        />
+      ) : null}
 
       <TextField label={t('groups.name')} placeholder={t('groups.namePlaceholder')} value={name} onChangeText={setName} maxLength={40} autoFocus={!group} />
 
