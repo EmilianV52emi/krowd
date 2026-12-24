@@ -6,7 +6,7 @@ import { postgis } from '@electric-sql/pglite-postgis';
 import { readFileSync } from 'node:fs';
 
 // pg_cron isn't available in PGlite, so the cron migration is skipped.
-const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql', '20261224000001_realtime_events.sql', '20261225000001_verified_organizers.sql', '20261226000001_friend_out_notifications.sql', '20261227000001_currency_county.sql', '20261228000001_multi_day_events.sql', '20261229000001_cohosts.sql'].map((f) =>
+const migrations = ['20261014000001_init.sql', '20261015000001_discover.sql', '20261016000001_bring_groups_feed.sql', '20261016000002_settings_devices.sql', '20261017000001_more_genres.sql', '20261017000002_memories.sql', '20261017000003_search_handles.sql', '20261017000004_party_tracks.sql', '20261017000005_outing_changes.sql', '20261207000001_venues.sql', '20261207000002_demo.sql', '20261207000003_share_posts.sql', '20261220000001_venue_photos_match.sql', '20261221000001_device_ids.sql', '20261221000002_split_bill.sql', '20261221000003_no_plus_ones.sql', '20261221000004_music_requests.sql', '20261221000005_cancel_event.sql', '20261221000006_delete_event.sql', '20261222000001_shopper.sql', '20261223000001_multi_bills.sql', '20261224000001_realtime_events.sql', '20261225000001_verified_organizers.sql', '20261226000001_friend_out_notifications.sql', '20261227000001_currency_county.sql', '20261228000001_multi_day_events.sql', '20261229000001_cohosts.sql', '20261230000001_guest_join.sql'].map((f) =>
   readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'),
 );
 const db = new PGlite({ extensions: { postgis } });
@@ -43,7 +43,7 @@ await db.exec(`
     add column encrypted_password text, add column email_confirmed_at timestamptz, add column raw_app_meta_data jsonb,
     add column raw_user_meta_data jsonb, add column created_at timestamptz, add column updated_at timestamptz,
     add column confirmation_token text, add column recovery_token text, add column email_change_token_new text,
-    add column email_change text;
+    add column email_change text, add column is_anonymous boolean not null default false;
   create table auth.identities (id uuid primary key, provider_id text, user_id uuid references auth.users on delete cascade,
     identity_data jsonb, provider text, last_sign_in_at timestamptz, created_at timestamptz, updated_at timestamptz);
   create function extensions.gen_salt(text) returns text language sql as $$ select 'salt' $$;
@@ -796,6 +796,80 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
   await as(U.D, 'select join_public_event($1)', [off.id]);
   await expectError('no co-host on an official event',
     () => as(U.C, 'insert into event_cohosts (event_id, user_id) values ($1, $2)', [off.id, U.D]), 'only for parties');
+}
+
+// --- guest join (anonymous sign-in) ------------------------------------------------------------
+{
+  const G = '00000000-0000-0000-0000-00000000f0a1';
+  const G2 = '00000000-0000-0000-0000-00000000f0a2';
+  for (const id of [G, G2]) await db.query('insert into auth.users (id, is_anonymous) values ($1, true)', [id]);
+  const [party] = await as(U.A, `insert into events (title, starts_at, address, area) values ('Guest night', now() + interval '2 days', 'Str. Secreta 1', 'Floreasca') returning id, invite_code`);
+  const [other] = await as(U.A, `insert into events (title, starts_at) values ('Other party', now() + interval '2 days') returning id, invite_code`);
+  check('new invite codes are 8 unambiguous characters', /^[a-hjkmnp-z2-9]{8}$/.test(party.invite_code), party.invite_code);
+
+  const asAnon = async (sql, params = []) => {
+    await db.exec(`reset role; set request.jwt.claim.sub = ''; set role anon;`);
+    try {
+      return (await db.query(sql, params)).rows;
+    } finally {
+      await db.exec('reset role;');
+    }
+  };
+  const anonPreview = await asAnon('select * from get_event_by_invite_code($1)', [party.invite_code.toUpperCase()]);
+  check('signed out: invite preview works (any case)',
+    anonPreview.length === 1 && anonPreview[0].allow_guests === true && anonPreview[0].area === 'Floreasca' && anonPreview[0].is_member === false);
+  check('…without the address', !('address' in anonPreview[0]));
+  check('signed out: no direct reads', (await asAnon('select id from events')).length === 0 && (await asAnon('select 1 from event_guests')).length === 0);
+
+  await expectError('guest name is 2–30 characters', () => as(G, 'select join_as_guest($1, $2)', [party.invite_code, ' x ']), '2 to 30');
+  await expectError('an account cannot use the guest join', () => as(U.C, 'select join_as_guest($1, $2)', [party.invite_code, 'Cee']), 'already have an account');
+  const [{ join_as_guest: joined }] = await as(G, 'select join_as_guest($1, $2)', [party.invite_code, '  Andrei   Pop ']);
+  check('guest joins through the link', joined === party.id);
+  const [gp] = await as(G, 'select username, display_name from profiles where id = $1', [G]);
+  check('guest profile made from the name', gp?.display_name === 'Andrei Pop' && gp.username.startsWith('guest_'));
+  check('host sees the guest badge flag', (await as(U.A, 'select is_guest from profiles where id = $1', [G]))[0]?.is_guest === true);
+  await as(G, 'update profiles set is_guest = false where id = $1', [G]);
+  check('a guest cannot clear the flag by hand', (await as(U.A, 'select is_guest from profiles where id = $1', [G]))[0]?.is_guest === true);
+  check('guest is going', (await as(G, 'select status from event_guests where event_id = $1 and user_id = $2', [party.id, G]))[0]?.status === 'going');
+  check('guest sees the party, address included', (await as(G, 'select address from events where id = $1', [party.id]))[0]?.address === 'Str. Secreta 1');
+  check('guest sees the list', (await as(G, 'select user_id from event_guests where event_id = $1', [party.id])).length === 2);
+  check('guest shares a music link',
+    (await as(G, `insert into event_tracks (event_id, url, platform) values ($1, 'https://open.spotify.com/track/abc', 'spotify') returning id`, [party.id])).length === 1);
+  check('guest removes their own link', (await as(G, 'delete from event_tracks where event_id = $1 returning id', [party.id])).length === 1);
+  check('host sees the guest', (await as(U.A, 'select 1 from profiles where id = $1', [G])).length === 1);
+
+  check('guest cannot see a party they have no link to', (await as(G, 'select id from events where id = $1', [other.id])).length === 0);
+  check('guest cannot browse Discover', (await as(G, 'select * from discover_events(44.43, 26.1, 50000)')).length === 0);
+  check('guest cannot search people', (await as(G, `select * from search_profiles('user_c')`)).length === 0);
+  check('guest cannot see outings', (await as(G, 'select id from outings')).length === 0);
+  await expectError('guest cannot create a party',
+    () => as(G, `insert into events (title, starts_at) values ('Mine', now() + interval '1 day')`), 'Create an account');
+  await expectError('guest cannot befriend', () => as(G, 'select send_friend_request($1)', [U.A]), 'Create an account');
+  await expectError('nobody can befriend a guest', () => as(U.A, 'select send_friend_request($1)', [G]), 'Create an account');
+  await expectError('guest cannot be co-host',
+    () => as(U.A, 'insert into event_cohosts (event_id, user_id) values ($1, $2)', [party.id, G]), 'account to co-host');
+  await expectError('guest cannot be handed the party',
+    () => as(U.A, 'update events set host_id = $2 where id = $1', [party.id, G]), 'account to host');
+  check('guest cannot edit the party', (await as(G, `update events set title = 'x' where id = $1 returning 1`, [party.id])).length === 0);
+
+  await as(U.A, 'update events set allow_guests = false where id = $1', [other.id]);
+  await expectError('guest access off: a new guest is refused',
+    () => as(G2, 'select join_as_guest($1, $2)', [other.invite_code, 'Maria']), 'Guest access is off');
+  await expectError('guest access off: an existing guest is refused too',
+    () => as(G, 'select join_event_by_code($1)', [other.invite_code]), 'Guest access is off');
+  check('guest access off: the preview says so',
+    (await asAnon('select allow_guests from get_event_by_invite_code($1)', [other.invite_code]))[0]?.allow_guests === false);
+  await as(U.A, 'update events set allow_guests = true where id = $1', [other.id]);
+  check('a guest joins another party by link without retyping a name',
+    (await as(G, 'select join_event_by_code($1) j', [other.invite_code]))[0].j === other.id);
+
+  // Upgrade: same id, no longer a guest; what they added stays theirs.
+  await db.query('update auth.users set is_anonymous = false where id = $1', [G]);
+  check('after linking an account they can create parties',
+    (await as(G, `insert into events (title, starts_at) values ('Mine now', now() + interval '1 day') returning id`)).length === 1);
+  check('…lose the guest badge', (await as(U.A, 'select is_guest from profiles where id = $1', [G]))[0]?.is_guest === false);
+  check('…and are still on the list',
+    (await as(G, 'select status from event_guests where event_id = $1 and user_id = $2', [party.id, G]))[0]?.status === 'going');
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL CHECKS PASSED');
