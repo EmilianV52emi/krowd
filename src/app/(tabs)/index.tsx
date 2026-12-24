@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { DeletePartySheet } from '@/components/cancel-party-modal';
 import { EventCard, OutingTicket } from '@/components/cards';
+import { useGuestGate } from '@/components/guest-upgrade';
 import { NotificationsBell } from '@/components/notifications-drawer';
 import { RecommendedRail } from '@/components/recommended';
 import { Button, EmptyState, ErrorText, Grid, Loading, QueryError, Screen, Section } from '@/components/ui';
@@ -25,6 +26,7 @@ export default function HomeScreen() {
   const leave = useLeaveEvent();
   const once = useInFlight();
   const qc = useQueryClient();
+  const { requireAccount } = useGuestGate();
   const [deleting, setDeleting] = useState<string | null>(null);
 
   /** The X on a cancelled ticket: the host deletes it for good, a guest just drops it from their list. */
@@ -98,7 +100,7 @@ export default function HomeScreen() {
             icon="sparkles-outline"
             title={t('home.emptyTitle')}
             body={t('home.emptyBody')}
-            action={<Button small title={t('home.discover')} variant="secondary" onPress={() => router.push('/discover')} />}
+            action={<Button small title={t('home.discover')} variant="secondary" onPress={() => requireAccount(() => router.push('/discover'))} />}
           />
         )}
       </Section>

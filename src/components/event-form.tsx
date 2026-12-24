@@ -81,6 +81,7 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
   const [categories, setCategories] = useState<TKey[]>(initial ? [] : DEFAULT_CATEGORIES);
   const [splitBill, setSplitBill] = useState(initial?.split_bill_enabled ?? false);
   const [musicRequests, setMusicRequests] = useState(initial?.music_requests_enabled ?? true);
+  const [allowGuests, setAllowGuests] = useState(initial?.allow_guests ?? true);
   const [splitKeys, setSplitKeys] = useState<TKey[]>(DEFAULT_SPLIT);
 
   const isPublic = visibility === 'public';
@@ -113,6 +114,7 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
         guest_can_invite: guestCanInvite,
         split_bill_enabled: splitBill,
         music_requests_enabled: musicRequests,
+        allow_guests: allowGuests,
         visibility,
         capacity: isPublic ? capacity : null,
         area: area.trim() || place?.city || null,
@@ -249,6 +251,21 @@ export function EventForm({ initial, submitLabel, busy, error, onSubmit }: Props
         <Switch
           value={musicRequests}
           onValueChange={setMusicRequests}
+          trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
+          thumbColor={theme.text}
+        />
+      </Row>
+
+      <Row style={{ justifyContent: 'space-between' }}>
+        <View style={{ flex: 1 }}>
+          <ThemedText type="bold">{t('eventForm.allowGuests')}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {t('eventForm.allowGuestsHelp')}
+          </ThemedText>
+        </View>
+        <Switch
+          value={allowGuests}
+          onValueChange={setAllowGuests}
           trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
           thumbColor={theme.text}
         />

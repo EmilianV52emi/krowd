@@ -15,6 +15,19 @@ export async function startOAuth(provider: OAuthProvider) {
 }
 
 /**
+ * A guest saves their account: links Google to the same user (same id, so everything they
+ * added stays). Comes back to the page they were on; if that Google account is already on
+ * Krowd, the error arrives with the redirect (takeOAuthError).
+ */
+export async function linkOAuth(provider: OAuthProvider) {
+  const { error } = await supabase.auth.linkIdentity({
+    provider,
+    options: { redirectTo: `${window.location.origin}${window.location.pathname}` },
+  });
+  if (error) throw error;
+}
+
+/**
  * Run once at start-up, before reading the session. Takes the tokens (or code) the provider sent
  * back, stores the session, and cleans them out of the address bar. Returns whether it signed in.
  */

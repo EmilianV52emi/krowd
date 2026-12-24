@@ -6,6 +6,7 @@ import { Platform, Share, StyleSheet, View } from 'react-native';
 
 import { RSVP_META, UserRow } from '@/components/cards';
 import { BillCard } from '@/components/bill-card';
+import { GuestBanner } from '@/components/guest-upgrade';
 import { LocationPreview } from '@/components/event-map';
 import { CancelPartyModal, DeletePartySheet } from '@/components/cancel-party-modal';
 import { PotluckSection } from '@/components/potluck-section';
@@ -38,7 +39,7 @@ import { openDirections } from '@/lib/maps';
 import { isTicketUrl, openTicketUrl } from '@/lib/tickets';
 import type { EventGuest, PartyEvent, RsvpStatus } from '@/lib/types';
 import { errorMessage } from '@/lib/errors';
-import { useMe } from '@/providers/auth-provider';
+import { useAuth, useMe } from '@/providers/auth-provider';
 
 const ORDER: RsvpStatus[] = ['going', 'maybe', 'invited', 'declined'];
 
@@ -132,6 +133,7 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
   const t = useT();
   const theme = useTheme();
   const me = useMe();
+  const { isGuest } = useAuth();
   const guests = useGuests(e.id);
   const rsvp = useRsvp(e.id);
   const removeGuest = useRemoveGuest(e.id);
@@ -289,7 +291,8 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
             ? [
                 { label: t('common.viewProfile'), icon: 'person-outline', onPress: () => router.push(`/user/${guestSheet.user_id}`) },
                 // Parties only, host only, someone who hasn't said no.
-                ...(isHost && !official && !canceled && guestSheet.status !== 'declined'
+                // A guest without an account can't co-host until they save it.
+                ...(isHost && !official && !canceled && guestSheet.status !== 'declined' && !guestSheet.profile.is_guest
                   ? [
                       cohostIds.includes(guestSheet.user_id)
                         ? { label: t('cohost.remove'), icon: 'star-outline' as const, onPress: () => setCohostChange({ guest: guestSheet, on: false }) }
@@ -391,7 +394,10 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
               </View>
             ) : null}
 
-            {!canceled && myRow?.status === 'going' && new Date(e.starts_at) <= new Date() ? <WasThereCard eventId={e.id} /> : null}
+            <GuestBanner />
+
+            {/* Memories live on a profile, so they need an account. */}
+            {!canceled && !isGuest && myRow?.status === 'going' && new Date(e.starts_at) <= new Date() ? <WasThereCard eventId={e.id} /> : null}
 
             {e.description ? <ThemedText>{e.description}</ThemedText> : null}
 
@@ -471,9 +477,15 @@ function EventHub({ event: e, refetch, refreshing }: { event: PartyEvent; refetc
                           user={g.profile}
                           onPress={() => guestMenu(g)}
                           subtitle={
-                            g.user_id === e.host_id ? t('event.host') : `@${g.profile.username}`
+                            g.user_id === e.host_id ? t('event.host') : g.profile.is_guest ? undefined : `@${g.profile.username}`
                           }
-                          right={!official && cohostIds.includes(g.user_id) ? <Badge label={t('cohost.badge')} color="accent" /> : undefined}
+                          right={
+                            !official && cohostIds.includes(g.user_id) ? (
+                              <Badge label={t('cohost.badge')} color="accent" />
+                            ) : g.profile.is_guest ? (
+                              <Badge label={t('guest.badge')} color="textSecondary" />
+                            ) : undefined
+                          }
                         />
                       ))}
                     </View>

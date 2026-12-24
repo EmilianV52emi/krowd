@@ -4,6 +4,7 @@ import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { Pressable, View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useGuestGate } from '@/components/guest-upgrade';
 import { PermissionsPrompt } from '@/components/permissions-prompt';
 import { SnowCap } from '@/components/snow-cap';
 import { ThemedText } from '@/components/themed-text';
@@ -13,7 +14,7 @@ import { useLayout } from '@/hooks/use-layout';
 import { useDesign, useTheme } from '@/hooks/use-theme';
 import { useFriendRequests } from '@/features/friends';
 import { useT } from '@/lib/i18n';
-import { useMe } from '@/providers/auth-provider';
+import { useAuth, useMe } from '@/providers/auth-provider';
 
 const ICONS: Record<string, [IconName, IconName]> = {
   index: ['home-outline', 'home'],
@@ -31,13 +32,14 @@ function tabIcon(name: string) {
 /** The amber "+" in the middle opens the create sheet instead of a tab. */
 function CreateButton({ label }: { label: string }) {
   const { colors: theme, shape } = useDesign();
+  const { requireAccount } = useGuestGate();
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ width: 52, height: 52 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
-        onPress={() => router.push('/create')}
+        onPress={() => requireAccount(() => router.push('/create'))}
         style={({ pressed }) => ({
           width: 52,
           height: 52,
@@ -64,6 +66,7 @@ function SideBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const t = useT();
   const me = useMe();
+  const { requireAccount } = useGuestGate();
 
   const go = (index: number) => {
     const route = state.routes[index];
@@ -117,7 +120,7 @@ function SideBar({ state, descriptors, navigation }: BottomTabBarProps) {
         })}
       </View>
 
-      <Button title={t('tabs.create')} icon="add" onPress={() => router.push('/create')} />
+      <Button title={t('tabs.create')} icon="add" onPress={() => requireAccount(() => router.push('/create'))} />
 
       <View style={{ flex: 1 }} />
 
@@ -150,6 +153,10 @@ export default function TabsLayout() {
   const t = useT();
   const { wide } = useLayout();
   const requests = useFriendRequests();
+  const { isGuest } = useAuth();
+  const { requireAccount } = useGuestGate();
+  // Guests (no account) see Home and Profile; Discover and Friends open the "save your account" sheet.
+  const accountsOnly = { tabPress: (e: { preventDefault: () => void }) => void (requireAccount() || e.preventDefault()) };
   const incoming = requests.data?.incoming.length ?? 0;
   const insets = useSafeAreaInsets();
   // Sits on the bottom edge; pads for the home indicator (never less than 12) instead of a fixed height.
@@ -181,13 +188,14 @@ export default function TabsLayout() {
           },
         }}>
         <Tabs.Screen name="index" options={{ title: t('tabs.home'), tabBarIcon: tabIcon('index') }} />
-        <Tabs.Screen name="discover" options={{ title: t('tabs.discover'), tabBarIcon: tabIcon('discover') }} />
+        <Tabs.Screen name="discover" options={{ title: t('tabs.discover'), tabBarIcon: tabIcon('discover') }} listeners={accountsOnly} />
         <Tabs.Screen
           name="new"
           options={{ title: t('tabs.create'), tabBarButton: () => <CreateButton label={t('tabs.create')} /> }}
         />
         <Tabs.Screen
           name="friends"
+          listeners={accountsOnly}
           options={{
             title: t('tabs.friends'),
             tabBarIcon: tabIcon('friends'),
@@ -197,8 +205,8 @@ export default function TabsLayout() {
         />
         <Tabs.Screen name="profile" options={{ title: t('tabs.profile'), tabBarIcon: tabIcon('profile') }} />
       </Tabs>
-      {/* First time in: notifications + location, asked once per device. */}
-      <PermissionsPrompt />
+      {/* First time in: notifications + location, asked once per device. Guests get notifications with an account. */}
+      {isGuest ? null : <PermissionsPrompt />}
     </>
   );
 }

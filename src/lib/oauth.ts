@@ -14,9 +14,24 @@ export async function startOAuth(provider: OAuthProvider) {
     options: { redirectTo, skipBrowserRedirect: true },
   });
   if (error) throw error;
-  if (!data.url) throw new Error('No sign-in page from the server');
+  await finishInBrowser(data.url, redirectTo);
+}
 
-  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+/** A guest saves their account: links the provider to the same user, so everything they added stays. */
+export async function linkOAuth(provider: OAuthProvider) {
+  const redirectTo = Linking.createURL('auth-callback');
+  const { data, error } = await supabase.auth.linkIdentity({
+    provider,
+    options: { redirectTo, skipBrowserRedirect: true },
+  });
+  if (error) throw error;
+  await finishInBrowser(data.url, redirectTo);
+}
+
+async function finishInBrowser(url: string | null | undefined, redirectTo: string) {
+  if (!url) throw new Error('No sign-in page from the server');
+
+  const result = await WebBrowser.openAuthSessionAsync(url, redirectTo);
   if (result.type !== 'success') return; // closed / cancelled: back to the form, no error
 
   const { accessToken, refreshToken, code, error: providerError } = parseCallback(result.url);

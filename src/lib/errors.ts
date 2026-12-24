@@ -25,13 +25,28 @@ const SERVER: [RegExp, TKey][] = [
   [/^The shopper must be going/, 'error.shopperNotGoing'],
   [/^Whoever paid must be going/, 'error.payerNotGoing'],
   [/^Use a number like/, 'bill.invalidAmount'],
+  // Guest join (20261230000001_guest_join.sql)
+  [/^Create an account to do that/, 'error.needAccount'],
+  [/^Guest access is off/, 'error.guestsOff'],
+  [/^Your name must be 2 to 30/, 'error.guestName'],
+  [/^Guests need an account to co-host/, 'error.guestCohost'],
+  [/^Guests need an account to host/, 'error.guestHost'],
+  [/^You already have an account/, 'error.hasAccount'],
   [/^Only the host can do that|^Only the host or the shopper|^Only the person going out|^Not allowed|row-level security|permission denied/i, 'error.notAllowed'],
   // A migration that hasn't been run yet: missing column, table or function.
   [/could not find the (.* )?(column|table|function)|(column|relation) .* does not exist|PGRST20[245]/i, 'error.schema'],
   [/^Sign in first|JWT expired|invalid JWT|refresh token|not authenticated|Auth session missing/i, 'error.session'],
 ];
 
-const NETWORK = /Failed to fetch|Network request failed|NetworkError|fetch failed|Load failed|timed? ?out|AbortError|ECONN|ENOTFOUND/i;
+/** Supabase Auth refusals, matched on the error code or its message (checked before the generic ones). */
+const AUTH: [RegExp, TKey][] = [
+  [/identity_already_exists|already linked to another user|identity is already linked/i, 'error.identityTaken'],
+  [/email_exists|already been registered|email address .*already/i, 'error.emailTaken'],
+  [/anonymous_provider_disabled|anonymous sign-ins are disabled/i, 'error.guestDisabled'],
+  [/manual_linking_disabled|manual linking is disabled/i, 'error.linkingDisabled'],
+];
+
+const NETWORK =/Failed to fetch|Network request failed|NetworkError|fetch failed|Load failed|timed? ?out|AbortError|ECONN|ENOTFOUND/i;
 const TOO_BIG = /maximum allowed size|Payload too large|entity too large|\b413\b/i;
 const FILE_TYPE = /mime type|invalid_mime|not supported/i;
 const RATE_LIMIT = /rate limit|too many requests|\b429\b/i;
@@ -50,6 +65,8 @@ export function errorMessage(e: unknown, fallback: TKey = 'common.somethingWrong
   const lang = currentLang();
   const message = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
   if (!message) return translate(lang, fallback);
+  const code = e && typeof e === 'object' && typeof (e as { code?: unknown }).code === 'string' ? (e as { code: string }).code : '';
+  for (const [pattern, key] of AUTH) if (pattern.test(`${code} ${message}`)) return translate(lang, key);
   if (NETWORK.test(message)) return translate(lang, 'error.network');
   if (TOO_BIG.test(message)) return translate(lang, 'error.tooBig');
   if (FILE_TYPE.test(message)) return translate(lang, 'error.fileType');

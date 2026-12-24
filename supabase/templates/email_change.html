@@ -1,0 +1,57 @@
+{{ $en := false }}{{ if .Data.lang }}{{ if eq .Data.lang "en" }}{{ $en = true }}{{ end }}{{ end }}<!doctype html>
+<html lang="{{ if $en }}en{{ else }}ro{{ end }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="supported-color-schemes" content="dark light">
+<title>Krowd</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=DM+Mono&amp;display=swap" rel="stylesheet">
+</head>
+<body style="margin:0;padding:0;background:#0E1120;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#0E1120;">
+  <tr>
+    <td align="center" style="padding:48px 20px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:460px;">
+        <tr>
+          <td style="font-family:'DM Mono',ui-monospace,Menlo,Consolas,monospace;font-size:12px;letter-spacing:3px;color:#E9A23B;text-transform:uppercase;padding-bottom:12px;">
+            {{ if $en }}After ten{{ else }}După ora zece{{ end }}
+          </td>
+        </tr>
+        <tr>
+          <td style="font-family:'Instrument Serif',Georgia,'Times New Roman',serif;font-size:56px;line-height:1;color:#F1E9DA;padding-bottom:28px;">
+            Krowd<span style="color:#E9A23B;">.</span>
+          </td>
+        </tr>
+        <tr>
+          <td style="font-family:'Instrument Serif',Georgia,'Times New Roman',serif;font-size:28px;line-height:1.2;color:#F1E9DA;padding-bottom:20px;">
+            {{ if $en }}Save your Krowd account{{ else }}Salvează-ți contul Krowd{{ end }}
+          </td>
+        </tr>
+        <tr>
+          <td style="padding-bottom:20px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#171B2E;border:1px dashed #3A405C;border-radius:16px;">
+              <tr>
+                <td align="center" style="padding:26px 12px;font-family:'DM Mono',ui-monospace,Menlo,Consolas,monospace;font-size:38px;letter-spacing:10px;color:#F1E9DA;">
+                  {{ .Token }}
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#C9C3D4;padding-bottom:28px;">
+            {{ if $en }}Type this code in the app to link {{ .NewEmail }} to your account. Everything you added stays. It expires in one hour.{{ else }}Scrie codul ăsta în aplicație ca să legi {{ .NewEmail }} de cont. Tot ce ai adăugat rămâne. Expiră într-o oră.{{ end }}
+          </td>
+        </tr>
+        <tr>
+          <td style="border-top:1px solid #2C3149;padding-top:18px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#9EA3B8;">
+            {{ if $en }}Didn't ask for this? Just ignore this email — nothing changes without the code.{{ else }}N-ai cerut tu asta? Ignoră emailul — nu se schimbă nimic fără cod.{{ end }}
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

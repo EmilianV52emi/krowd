@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey 
 import { useEffect } from 'react';
 
 import { useAuth } from '@/providers/auth-provider';
+import { joinAsGuest } from '@/lib/guest-auth';
 import { isMissingColumn, supabase, unwrap } from '@/lib/supabase';
 import type { Coords } from '@/lib/location';
 import type { DiscoverEvent, EventGuest, PartyEvent, PublicEventPreview, RecommendedEvent, RsvpStatus } from '@/lib/types';
@@ -114,14 +115,18 @@ export function useGuests(eventId: string | undefined) {
   return useQuery({
     queryKey: ['guests', eventId],
     enabled: !!eventId,
-    queryFn: async () =>
-      unwrap(
-        await supabase
+    queryFn: async () => {
+      const run = (profileCols: string) =>
+        supabase
           .from('event_guests')
-          .select('*, profile:profiles!event_guests_user_id_fkey(id, username, display_name, avatar_url)')
+          .select(`*, profile:profiles!event_guests_user_id_fkey(${profileCols})`)
           .eq('event_id', eventId!)
-          .order('responded_at', { ascending: false, nullsFirst: false }),
-      ) as unknown as EventGuest[],
+          .order('responded_at', { ascending: false, nullsFirst: false });
+      let res = await run('id, username, display_name, avatar_url, is_guest');
+      // Before 20261230000001_guest_join.sql runs there's no is_guest: the list works without the badge.
+      if (isMissingColumn(res.error, 'is_guest')) res = await run('id, username, display_name, avatar_url');
+      return unwrap(res) as unknown as EventGuest[];
+    },
   });
 }
 
@@ -147,6 +152,7 @@ export type EventInput = Pick<
   | 'venue_public'
   | 'split_bill_enabled'
   | 'music_requests_enabled'
+  | 'allow_guests'
 > &
   // Only the "Post event" form (verified organizers) sends these.
   Partial<Pick<PartyEvent, 'event_kind' | 'ticket_url' | 'currency' | 'county'>>;
@@ -201,8 +207,12 @@ export function useSaveEvent() {
       // currency / county → 20261227000001_currency_county.sql (then it's in lei, without a county).
       let row: Partial<EventInput> = input;
       let res = await run(row);
-      for (let i = 0; i < 2 && res.error; i++) {
-        if (isMissingColumn(res.error, 'music_requests_enabled')) {
+      for (let i = 0; i < 3 && res.error; i++) {
+        if (isMissingColumn(res.error, 'allow_guests')) {
+          console.warn('[events] allow_guests missing, saved without it. Run supabase/migrations/20261230000001_guest_join.sql', res.error);
+          const { allow_guests: _g, ...rest } = row;
+          row = rest;
+        } else if (isMissingColumn(res.error, 'music_requests_enabled')) {
           console.warn('[events] music_requests_enabled missing, saved without it. Run supabase/migrations/20261221000004_music_requests.sql', res.error);
           const { music_requests_enabled: _skip, ...rest } = row;
           row = rest;
@@ -438,7 +448,56 @@ export function useJoinByCode() {
   return useMutation({
     mutationFn: async (code: string) =>
       unwrap(await supabase.rpc('join_event_by_code', { p_code: code })) as string,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['my-events'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['my-events'] });
+      qc.invalidateQueries({ queryKey: ['invite-preview'] });
+    },
+  });
+}
+
+/** What /join/[code] shows before you're on the list. Works signed out (get_event_by_invite_code is open to anon). */
+export type InvitePreview = {
+  id: string;
+  title: string;
+  theme: string | null;
+  description: string | null;
+  starts_at: string;
+  ends_at: string | null;
+  area: string | null;
+  venue_name: string | null;
+  banner_url: string | null;
+  host_name: string;
+  host_avatar: string | null;
+  going_count: number;
+  allow_guests: boolean;
+  is_member: boolean;
+};
+
+export function useInvitePreview(code: string | undefined, userId: string | null) {
+  return useQuery({
+    // Per user: "already on the list" changes once you join or sign in.
+    queryKey: ['invite-preview', code, userId],
+    enabled: !!code,
+    queryFn: async () => {
+      const rows = unwrap(await supabase.rpc('get_event_by_invite_code', { p_code: code })) as InvitePreview[];
+      return rows[0] ?? null;
+    },
+  });
+}
+
+export const JOIN_AS_GUEST_KEY = ['join-as-guest'];
+
+/** Signs in anonymously and joins with just a name. Callbacks live here so they still run if the screen remounts mid-way. */
+export function useJoinAsGuest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: JOIN_AS_GUEST_KEY,
+    mutationFn: ({ code, name }: { code: string; name: string }) => joinAsGuest(code, name),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['profile'] });
+      qc.invalidateQueries({ queryKey: ['invite-preview'] });
+      qc.invalidateQueries({ queryKey: ['my-events'] });
+    },
   });
 }
 

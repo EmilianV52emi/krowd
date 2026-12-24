@@ -14,6 +14,8 @@ export type Profile = {
   base_music: Partial<MusicPrefs>;
   /** A club / festival / promoter checked by the Krowd team (set by an admin only). */
   is_verified_organizer?: boolean;
+  /** Joined through an invite link without an account (anonymous sign-in). Set by the database. */
+  is_guest?: boolean;
   created_at: string;
 };
 
@@ -59,6 +61,8 @@ export type PartyEvent = {
   split_bill_enabled: boolean;
   /** Guests can share Spotify / YouTube links; off for concerts or fixed DJ sets. */
   music_requests_enabled: boolean;
+  /** Anyone with the invite link can join with just a name, no account (20261230000001_guest_join.sql). */
+  allow_guests?: boolean;
   /** Set when the host cancelled the party (it stays, so guests can see why). */
   canceled_at: string | null;
   cancel_reason: string | null;
@@ -145,7 +149,7 @@ export type EventGuest = {
   invited_by: string | null;
   status: RsvpStatus;
   responded_at: string | null;
-  profile: Pick<Profile, 'id' | 'username' | 'display_name' | 'avatar_url'>;
+  profile: Pick<Profile, 'id' | 'username' | 'display_name' | 'avatar_url' | 'is_guest'>;
 };
 
 export type PotluckCategory = 'drinks' | 'snacks' | 'food' | 'supplies' | 'other';

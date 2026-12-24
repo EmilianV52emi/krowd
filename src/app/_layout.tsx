@@ -23,6 +23,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
+import { GuestGateProvider } from '@/components/guest-upgrade';
 import { useNotificationsRealtime } from '@/features/notifications';
 import { useResyncOnResume } from '@/hooks/use-resync';
 import { useDesign } from '@/hooks/use-theme';
@@ -75,7 +76,9 @@ export default function RootLayout() {
       <I18nProvider>
         <PreferencesProvider>
           <AuthProvider>
-            <RootNavigator />
+            <GuestGateProvider>
+              <RootNavigator />
+            </GuestGateProvider>
           </AuthProvider>
         </PreferencesProvider>
       </I18nProvider>
@@ -89,7 +92,7 @@ function RootNavigator() {
   const { scheme, colors, fonts } = useDesign();
   // Corners and outlines live in style sheets: a new design remounts the screens so every sheet is rebuilt.
   const { design } = usePreferences();
-  const { session, profile, loading, userId } = useAuth();
+  const { session, profile, loading, userId, isGuest } = useAuth();
   const signedIn = !!session;
   const ready = signedIn && !!profile;
 
@@ -146,24 +149,21 @@ function RootNavigator() {
           headerTitleStyle: { fontFamily: fonts.display, fontSize: 22 },
           contentStyle: { backgroundColor: colors.background },
         }}>
-        <Stack.Protected guard={!signedIn}>
+        {/* A guest whose join didn't finish (no profile yet) can still sign in to a real account. */}
+        <Stack.Protected guard={!signedIn || (isGuest && !profile)}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         </Stack.Protected>
 
-        <Stack.Protected guard={signedIn && !profile}>
+        {/* Guests get their profile from the name they typed on /join, never this form. */}
+        <Stack.Protected guard={signedIn && !profile && !isGuest}>
           <Stack.Screen name="onboarding" options={{ headerShown: false }} />
         </Stack.Protected>
 
         <Stack.Protected guard={ready}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="create" options={{ ...modal, title: t('create.title') }} />
-          <Stack.Screen name="group/[id]" options={{ ...modal, title: '' }} />
-          <Stack.Screen name="profile-edit" options={{ ...modal, title: t('profileEdit.title') }} />
           <Stack.Screen name="settings" options={{ title: t('settings.title') }} />
           <Stack.Screen name="archive" options={{ title: t('archive.title') }} />
           <Stack.Screen name="new-password" options={{ ...modal, title: t('newPassword.title') }} />
-          <Stack.Screen name="memory/pick" options={{ ...modal, title: t('memories.pickTitle') }} />
-          <Stack.Screen name="memory/edit" options={{ ...modal, title: t('memories.wasThere') }} />
           <Stack.Screen name="memory/[id]" options={{ title: '' }} />
           <Stack.Screen name="user/[id]" options={{ title: '' }} />
 
@@ -173,10 +173,19 @@ function RootNavigator() {
           <Stack.Screen name="event/[id]/invite" options={{ ...modal, title: t('invite.title') }} />
 
           <Stack.Screen name="outing/[id]" options={{ title: '' }} />
+        </Stack.Protected>
+
+        {/* Accounts only: a guest (joined by link, no account) gets the "save your account" sheet instead. */}
+        <Stack.Protected guard={ready && !isGuest}>
+          <Stack.Screen name="create" options={{ ...modal, title: t('create.title') }} />
+          <Stack.Screen name="group/[id]" options={{ ...modal, title: '' }} />
+          <Stack.Screen name="profile-edit" options={{ ...modal, title: t('profileEdit.title') }} />
+          <Stack.Screen name="memory/pick" options={{ ...modal, title: t('memories.pickTitle') }} />
+          <Stack.Screen name="memory/edit" options={{ ...modal, title: t('memories.wasThere') }} />
           <Stack.Screen name="outing/edit" options={{ ...modal, title: t('outingEdit.title') }} />
         </Stack.Protected>
 
-        {/* Reachable signed-out too; it stashes the code and sends you to sign in. */}
+        {/* Reachable signed-out too: join as a guest with a name, or sign in first. */}
         <Stack.Screen name="join/[code]" options={{ title: t('join.title') }} />
         {/* Phone OAuth return link (Google / Apple); it only redirects home. */}
         <Stack.Screen name="auth-callback" options={{ headerShown: false }} />

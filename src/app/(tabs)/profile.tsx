@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
+import { useGuestGate } from '@/components/guest-upgrade';
 import { ThemedText } from '@/components/themed-text';
 import { MemoryGrid } from '@/components/memories';
 import { Avatar, Button, GenreLine, IconButton, Row, Screen, Section } from '@/components/ui';
@@ -8,19 +9,21 @@ import { Spacing } from '@/constants/theme';
 import { useMemories } from '@/features/memories';
 import { useLayout } from '@/hooks/use-layout';
 import { useT } from '@/lib/i18n';
-import { useMe } from '@/providers/auth-provider';
+import { useAuth, useMe } from '@/providers/auth-provider';
 
 /** Me: who I am, my usual music, the parties I went to, and the gear to Settings. */
 export default function ProfileScreen() {
   const t = useT();
   const me = useMe();
+  const { isGuest } = useAuth();
+  const { openUpgrade } = useGuestGate();
   const { wide } = useLayout();
   const memories = useMemories(me.id);
 
   return (
     <Screen
       header={{
-        kicker: `@${me.username}`,
+        kicker: isGuest ? t('guest.badge') : `@${me.username}`,
         title: t('profile.title'),
         right: <IconButton outlined name="settings-outline" label={t('settings.title')} onPress={() => router.push('/settings')} />,
       }}
@@ -48,17 +51,20 @@ export default function ProfileScreen() {
       {me.base_music?.genres?.length ? (
         <GenreLine genres={me.base_music.genres} />
       ) : null}
+      {/* A guest's profile is just the name they typed; the full profile comes with an account. */}
       <Button
-        title={t('profile.edit')}
-        variant="secondary"
+        title={isGuest ? t('guest.save') : t('profile.edit')}
+        variant={isGuest ? 'primary' : 'secondary'}
         small
         style={wide ? { alignSelf: 'flex-start' } : undefined}
-        onPress={() => router.push('/profile-edit')}
+        onPress={isGuest ? () => openUpgrade('save') : () => router.push('/profile-edit')}
       />
 
-      <Section title={t('memories.title', { n: memories.data?.length ?? 0 })}>
-        <MemoryGrid memories={memories.data ?? []} canAdd columns={wide ? 5 : 3} />
-      </Section>
+      {isGuest ? null : (
+        <Section title={t('memories.title', { n: memories.data?.length ?? 0 })}>
+          <MemoryGrid memories={memories.data ?? []} canAdd columns={wide ? 5 : 3} />
+        </Section>
+      )}
     </Screen>
   );
 }
