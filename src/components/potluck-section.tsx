@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
+import { ConfirmSheet } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Badge, Chip, ErrorText, Icon, IconButton, Row, Section, Segmented, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -153,6 +154,9 @@ function CategoryBlock({
   const [text, setText] = useState('');
   const [personal, setPersonalDraft] = useState(false);
   const [pickingShopper, setPickingShopper] = useState(false);
+  // Our own confirm sheet: Alert.alert with buttons does nothing on the web.
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   // One request per line / tick / delete at a time; the same text can't go in twice within 800 ms.
   const once = useInFlight();
   const onceText = useInFlight(800);
@@ -165,7 +169,7 @@ function CategoryBlock({
   const canTick = isHost || isShopper;
   const firstName = (id: string) => (id === meId ? t('card.you') : (profiles.get(id)?.display_name.split(' ')[0] ?? t('notif.someone')));
   const bought = category.contributions.filter((c) => c.is_purchased).length;
-  const error = add.error ?? setPurchased.error ?? setMode.error ?? setPersonal.error ?? setShopper.error;
+  const error = add.error ?? remove.error ?? setPurchased.error ?? setMode.error ?? setPersonal.error ?? setShopper.error;
 
   const submit = () => {
     const body = text.trim();
@@ -208,18 +212,36 @@ function CategoryBlock({
 
   const removeLine = (id: string) => once(`remove:${id}`, (done) => remove.mutate(id, { onSettled: done }));
 
-  const confirmDeleteCategory = () =>
-    Alert.alert(t('bring.removeCategory', { name: category.name }), t('bring.removeCategoryBody'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('common.remove'),
-        style: 'destructive',
-        onPress: () => once('delete-category', (done) => delCategory.mutate(category.id, { onSettled: done })),
-      },
-    ]);
+  const confirmDeleteCategory = () => {
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const deleteCategory = () =>
+    once('delete-category', (done) => {
+      setDeleteError(null);
+      delCategory.mutate(category.id, {
+        onSuccess: () => setDeleteOpen(false),
+        onError: (e) => setDeleteError(errorMessage(e)),
+        onSettled: done,
+      });
+    });
 
   return (
     <View style={[styles.block, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
+      {isHost ? (
+        <ConfirmSheet
+          visible={deleteOpen}
+          onClose={() => setDeleteOpen(false)}
+          title={t('bring.removeCategory', { name: category.name })}
+          body={t('bring.removeCategoryBody')}
+          cancelLabel={t('common.cancel')}
+          confirmLabel={t('common.remove')}
+          busy={delCategory.isPending}
+          error={deleteError}
+          onConfirm={deleteCategory}
+        />
+      ) : null}
       <Row>
         <Icon name={split ? 'cart-outline' : CATEGORY_ICON[category.category]} color="primary" />
         <ThemedText type="bold" numberOfLines={1} style={{ flex: 1 }}>

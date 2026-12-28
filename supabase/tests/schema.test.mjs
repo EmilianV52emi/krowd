@@ -776,8 +776,15 @@ check('demo: real accounts untouched', (await count(`select count(*) n from prof
   await as(U.A, 'insert into event_cohosts (event_id, user_id) values ($1, $2)', [p.id, U.B]);
   check('the host makes a guest co-host', (await as(U.D, 'select user_id from event_cohosts where event_id = $1', [p.id]))[0]?.user_id === U.B);
   check('the co-host edits the party', (await as(U.B, `update events set title = 'Revelion 2027' where id = $1 returning 1`, [p.id])).length === 1);
-  check('…adds a "who brings what" category',
-    (await as(U.B, `insert into potluck_items (event_id, name, category) values ($1, 'Drinks', 'drinks') returning id`, [p.id])).length === 1);
+  const [coCat] = await as(U.B, `insert into potluck_items (event_id, name, category) values ($1, 'Drinks', 'drinks') returning id`, [p.id]);
+  check('…adds a "who brings what" category', !!coCat?.id);
+  check('a guest cannot delete a category (0 rows)',
+    (await as(U.D, 'delete from potluck_items where id = $1 returning id', [coCat.id])).length === 0);
+  check('…the co-host deletes a category',
+    (await as(U.B, 'delete from potluck_items where id = $1 returning id', [coCat.id])).length === 1);
+  const [hostCat] = await as(U.A, `insert into potluck_items (event_id, name, category) values ($1, 'Music', 'other') returning id`, [p.id]);
+  check('…the host deletes a category',
+    (await as(U.A, 'delete from potluck_items where id = $1 returning id', [hostCat.id])).length === 1);
   check('…adds a receipt', (await as(U.B, `insert into event_bills (event_id, total_amount) values ($1, 120) returning id`, [p.id])).length === 1);
   check('…gets a new invite link', !!(await as(U.B, 'select regenerate_invite_code($1) c', [p.id]))[0].c);
   check('…removes a guest', (await as(U.B, 'delete from event_guests where event_id = $1 and user_id = $2 returning 1', [p.id, U.D])).length === 1);

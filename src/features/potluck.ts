@@ -80,11 +80,18 @@ export function useAddCategory(eventId: string) {
 }
 
 export function useDeleteCategory(eventId: string) {
-  return useOptimisticPotluck(
-    eventId,
-    async (id: string) => unwrap(await supabase.from('potluck_items').delete().eq('id', id)),
-    (cats, id) => cats.filter((c) => c.id !== id),
-  );
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      // RLS turns a refused delete into "0 rows", not an error: ask for the row back and say so.
+      const rows = unwrap(await supabase.from('potluck_items').delete().eq('id', id).select('id'));
+      if (!rows?.length) throw new Error('Not allowed: this category was not deleted');
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['potluck', eventId] });
+      qc.invalidateQueries({ queryKey: ['bill', eventId] });
+    },
+  });
 }
 
 /** Host only: a category is either "each brings something" or a shared shopping list. */
