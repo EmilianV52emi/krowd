@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConfirmSheet } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
@@ -48,6 +49,7 @@ type Props = {
 export function PotluckSection({ eventId, meId, isHost, hostId, guests, splitEnabled }: Props) {
   const t = useT();
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const potluck = usePotluck(eventId);
   const setSplit = useSetEventFlag(eventId, 'split_bill_enabled');
 
@@ -63,58 +65,60 @@ export function PotluckSection({ eventId, meId, isHost, hostId, guests, splitEna
   ).size;
 
   return (
-    <Section
-      title={t('bring.title')}
-      action={
-        bringers ? (
-          <ThemedText type="mono" themeColor="textSecondary">
-            {t('bring.people', { n: bringers })}
-          </ThemedText>
-        ) : null
-      }>
-      <ThemedText type="small" themeColor={canBring || isHost ? 'textSecondary' : 'warning'}>
-        {categories.length === 0
-          ? t(isHost ? 'bring.emptyHost' : 'bring.emptyGuest')
-          : t(isHost ? 'bring.hintHost' : canBring ? 'bring.hintGuest' : 'bring.rsvpFirst')}
-      </ThemedText>
-
-      {isHost ? (
-        <Row style={{ justifyContent: 'space-between' }}>
-          <View style={{ flex: 1 }}>
-            <ThemedText type="bold">{t('eventForm.splitBill')}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {t('eventForm.splitBillHelp')}
+    <View style={{ paddingBottom: Spacing.five + Spacing.three + insets.bottom }}>
+      <Section
+        title={t('bring.title')}
+        action={
+          bringers ? (
+            <ThemedText type="mono" themeColor="textSecondary">
+              {t('bring.people', { n: bringers })}
             </ThemedText>
-          </View>
-          <Switch
-            value={!!splitEnabled}
-            disabled={setSplit.isPending}
-            onValueChange={(v) => setSplit.mutate(v)}
-            trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
-            thumbColor={theme.text}
+          ) : null
+        }>
+        <ThemedText type="small" themeColor={canBring || isHost ? 'textSecondary' : 'warning'}>
+          {categories.length === 0
+            ? t(isHost ? 'bring.emptyHost' : 'bring.emptyGuest')
+            : t(isHost ? 'bring.hintHost' : canBring ? 'bring.hintGuest' : 'bring.rsvpFirst')}
+        </ThemedText>
+
+        {isHost ? (
+          <Row style={{ justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <ThemedText type="bold">{t('eventForm.splitBill')}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {t('eventForm.splitBillHelp')}
+              </ThemedText>
+            </View>
+            <Switch
+              value={!!splitEnabled}
+              disabled={setSplit.isPending}
+              onValueChange={(v) => setSplit.mutate(v)}
+              trackColor={{ true: theme.primaryFill, false: theme.backgroundSelected }}
+              thumbColor={theme.text}
+            />
+          </Row>
+        ) : null}
+        {setSplit.error ? <ErrorText message={errorMessage(setSplit.error)} /> : null}
+
+        {categories.map((c) => (
+          <CategoryBlock
+            key={c.id}
+            eventId={eventId}
+            category={c}
+            meId={meId}
+            isHost={isHost}
+            hostId={hostId}
+            going={going}
+            canBring={canBring}
+            canWish={canWish}
+            splitEnabled={splitEnabled}
+            profiles={profiles}
           />
-        </Row>
-      ) : null}
-      {setSplit.error ? <ErrorText message={errorMessage(setSplit.error)} /> : null}
+        ))}
 
-      {categories.map((c) => (
-        <CategoryBlock
-          key={c.id}
-          eventId={eventId}
-          category={c}
-          meId={meId}
-          isHost={isHost}
-          hostId={hostId}
-          going={going}
-          canBring={canBring}
-          canWish={canWish}
-          splitEnabled={splitEnabled}
-          profiles={profiles}
-        />
-      ))}
-
-      {isHost ? <AddCategoryForm eventId={eventId} existing={categories.map((c) => c.name.toLowerCase())} /> : null}
-    </Section>
+        {isHost ? <AddCategoryForm eventId={eventId} existing={categories.map((c) => c.name.toLowerCase())} /> : null}
+      </Section>
+    </View>
   );
 }
 
@@ -153,6 +157,7 @@ function CategoryBlock({
   const setShopper = useSetShopper(eventId);
   const [text, setText] = useState('');
   const [personal, setPersonalDraft] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [pickingShopper, setPickingShopper] = useState(false);
   // Our own confirm sheet: Alert.alert with buttons does nothing on the web.
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -163,6 +168,7 @@ function CategoryBlock({
 
   // Turning split bill off for the party keeps each category's choice for later.
   const split = splitEnabled && category.mode === 'split_bill';
+  const hasDetails = (isHost && splitEnabled) || split;
   const canAdd = split ? canWish : canBring;
   const shopperId = effectiveShopper(category, hostId, new Set(going.map((g) => g.user_id)));
   const isShopper = shopperId === meId;
@@ -242,150 +248,181 @@ function CategoryBlock({
           onConfirm={deleteCategory}
         />
       ) : null}
-      <Row>
-        <Icon name={split ? 'cart-outline' : CATEGORY_ICON[category.category]} color="primary" />
-        <ThemedText type="bold" numberOfLines={1} style={{ flex: 1 }}>
-          {category.name}
-        </ThemedText>
-        <ThemedText type="mono" themeColor="textSecondary">
-          {split && category.contributions.length
-            ? t('bring.boughtCount', { done: bought, n: category.contributions.length })
-            : category.contributions.length || '—'}
-        </ThemedText>
-        {isHost ? (
-          <IconButton
-            name="trash-outline"
-            size={18}
-            color="textSecondary"
-            label={t('bring.removeCategory', { name: category.name })}
-            busy={delCategory.isPending}
-            onPress={confirmDeleteCategory}
-          />
-        ) : null}
-      </Row>
+      <View style={styles.header}>
+        <Row>
+          <Icon name={split ? 'cart-outline' : CATEGORY_ICON[category.category]} color="primary" />
+          <ThemedText type="bold" numberOfLines={1} style={{ flex: 1 }}>
+            {category.name}
+          </ThemedText>
+          <ThemedText type="mono" themeColor="textSecondary">
+            {split && category.contributions.length
+              ? t('bring.boughtCount', { done: bought, n: category.contributions.length })
+              : category.contributions.length || '—'}
+          </ThemedText>
+          {isHost ? (
+            <IconButton
+              name="trash-outline"
+              size={18}
+              color="textSecondary"
+              label={t('bring.removeCategory', { name: category.name })}
+              busy={delCategory.isPending}
+              onPress={confirmDeleteCategory}
+            />
+          ) : null}
+        </Row>
 
-      {isHost && splitEnabled ? (
-        <Segmented<BringMode>
-          compact
-          value={category.mode ?? 'bring'}
-          onChange={(mode) =>
-            mode !== (category.mode ?? 'bring') && once('mode', (done) => setMode.mutate({ id: category.id, mode }, { onSettled: done }))
-          }
-          options={[
-            { value: 'bring', label: t('bring.modeBring') },
-            { value: 'split_bill', label: t('bring.modeSplit') },
-          ]}
-        />
-      ) : split ? (
-        <View style={{ alignSelf: 'flex-start' }}>
-          <Badge label={t('bring.splitBadge')} color="accent" />
-        </View>
-      ) : null}
-      {split ? (
-        <>
+        {hasDetails ? (
           <Pressable
-            disabled={!isHost || setShopper.isPending}
-            onPress={() => setPickingShopper(!pickingShopper)}
-            accessibilityRole={isHost ? 'button' : undefined}
-            accessibilityLabel={isHost ? t('bring.changeShopper') : undefined}
-            accessibilityState={{ expanded: isHost ? pickingShopper : undefined }}
-            hitSlop={6}>
-            <Row gap={Spacing.one}>
-              <Icon name="bag-handle-outline" size={14} color="textSecondary" />
-              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={{ flexShrink: 1 }}>
-                {t('bring.shopper', { name: firstName(shopperId) })}
-              </ThemedText>
-              {isHost ? <Icon name={pickingShopper ? 'chevron-up' : 'chevron-down'} size={14} color="textSecondary" /> : null}
+            onPress={() => setDetailsOpen((open) => !open)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: detailsOpen }}
+            hitSlop={6}
+            style={({ pressed }) => [styles.metaToggle, { opacity: pressed ? 0.65 : 1 }]}>
+            <Row gap={Spacing.one} style={{ maxWidth: '100%' }}>
+              {split ? (
+                <>
+                  <Icon name="bag-handle-outline" size={13} color="accent" />
+                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {`${t('bring.splitBadge')} · ${t('bring.shopper', { name: firstName(shopperId) })}`}
+                  </ThemedText>
+                </>
+              ) : (
+                <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={{ flexShrink: 1 }}>
+                  {t('bring.modeBring')}
+                </ThemedText>
+              )}
+              <Icon name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={14} color="textSecondary" />
             </Row>
           </Pressable>
-          {isHost && pickingShopper ? (
-            <Row style={{ flexWrap: 'wrap' }}>
-              {going.map((g) => (
-                <Chip key={g.user_id} label={firstName(g.user_id)} selected={g.user_id === shopperId} onPress={() => pickShopper(g.user_id)} />
-              ))}
-            </Row>
+        ) : null}
+      </View>
+
+      {hasDetails && detailsOpen ? (
+        <View style={[styles.metaPanel, { borderColor: theme.border }]}>
+          {isHost && splitEnabled ? (
+            <Segmented<BringMode>
+              compact
+              value={category.mode ?? 'bring'}
+              onChange={(mode) =>
+                mode !== (category.mode ?? 'bring') && once('mode', (done) => setMode.mutate({ id: category.id, mode }, { onSettled: done }))
+              }
+              options={[
+                { value: 'bring', label: t('bring.modeBring') },
+                { value: 'split_bill', label: t('bring.modeSplit') },
+              ]}
+            />
           ) : null}
-          <ThemedText type="small" themeColor="textSecondary">
-            {t(isShopper ? 'bring.splitHintShopper' : isHost ? 'bring.splitHintHost' : 'bring.splitHintGuest')}
-          </ThemedText>
-        </>
-      ) : null}
-
-      {category.contributions.map((c) => {
-        const who = profiles.get(c.user_id);
-        const mine = c.user_id === meId;
-        const done = split && c.is_purchased;
-        const ticking = setPurchased.isPending && setPurchased.variables?.id === c.id;
-        const removing = remove.isPending && remove.variables === c.id;
-        // Not on the server yet: no id to tick, flag or delete.
-        const pending = isOptimistic(c.id);
-        return (
-          <Row key={c.id} style={{ alignItems: 'flex-start', opacity: pending ? 0.6 : 1 }}>
-            {split ? (
+          {split ? (
+            <>
               <Pressable
-                disabled={!canTick || ticking || pending}
-                onPress={() => togglePurchased(c.id, !c.is_purchased)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: c.is_purchased, disabled: !canTick, busy: ticking }}
-                accessibilityLabel={canTick ? t(c.is_purchased ? 'bring.markNotBought' : 'bring.markBought') : c.body}
-                hitSlop={10}>
-                <Icon name={c.is_purchased ? 'checkbox' : 'square-outline'} size={24} color={c.is_purchased ? 'success' : 'textSecondary'} />
+                disabled={!isHost || setShopper.isPending}
+                onPress={() => setPickingShopper(!pickingShopper)}
+                accessibilityRole={isHost ? 'button' : undefined}
+                accessibilityLabel={isHost ? t('bring.changeShopper') : undefined}
+                accessibilityState={{ expanded: isHost ? pickingShopper : undefined }}
+                hitSlop={6}>
+                <Row gap={Spacing.one}>
+                  <Icon name="bag-handle-outline" size={14} color="textSecondary" />
+                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {t('bring.shopper', { name: firstName(shopperId) })}
+                  </ThemedText>
+                  {isHost ? <Icon name={pickingShopper ? 'chevron-up' : 'chevron-down'} size={14} color="textSecondary" /> : null}
+                </Row>
               </Pressable>
-            ) : null}
-            <Avatar uri={who?.avatar_url} name={who?.display_name ?? '?'} size={24} />
-            <ThemedText style={{ flex: 1 }}>
-              <ThemedText type="bold">{mine ? t('card.you') : (who?.display_name.split(' ')[0] ?? t('notif.someone'))}</ThemedText>
-              <ThemedText themeColor="textSecondary">{' · '}</ThemedText>
-              <ThemedText themeColor={done ? 'textSecondary' : 'text'} style={done ? { textDecorationLine: 'line-through' } : undefined}>
-                {c.body}
-              </ThemedText>
-              {split && c.is_personal && c.personal_amount != null ? (
-                <ThemedText type="mono" themeColor="textSecondary">{` · ${formatMoney(Number(c.personal_amount), DEFAULT_CURRENCY)}`}</ThemedText>
+              {isHost && pickingShopper ? (
+                <Row style={{ flexWrap: 'wrap' }}>
+                  {going.map((g) => (
+                    <Chip key={g.user_id} label={firstName(g.user_id)} selected={g.user_id === shopperId} onPress={() => pickShopper(g.user_id)} />
+                  ))}
+                </Row>
               ) : null}
-            </ThemedText>
-            {split && mine ? (
-              <Pressable
-                onPress={() => togglePersonal(c.id, !c.is_personal)}
-                disabled={pending || (setPersonal.isPending && setPersonal.variables?.id === c.id)}
-                accessibilityRole="switch"
-                accessibilityState={{ checked: c.is_personal }}
-                accessibilityLabel={t('bring.personalOn')}
-                hitSlop={8}
-                style={{ alignSelf: 'center' }}>
-                <Badge label={t('bring.personal')} color={c.is_personal ? 'accent' : 'textSecondary'} />
-              </Pressable>
-            ) : split && c.is_personal ? (
-              <View style={{ alignSelf: 'center' }}>
-                <Badge label={t('bring.personal')} color="accent" />
-              </View>
-            ) : null}
-            {(mine || isHost) && !pending ? (
-              <IconButton
-                name="close"
-                size={18}
-                color="textSecondary"
-                label={t('common.remove')}
-                busy={removing}
-                onPress={() => removeLine(c.id)}
-              />
-            ) : null}
-          </Row>
-        );
-      })}
-
-      {canAdd && split ? (
-        <View style={{ alignSelf: 'flex-start' }}>
-          <Chip
-            icon={personal ? 'checkmark' : 'person-outline'}
-            label={t('bring.personalOnly')}
-            selected={personal}
-            onPress={() => setPersonalDraft(!personal)}
-          />
+              <ThemedText type="small" themeColor="textSecondary">
+                {t(isShopper ? 'bring.splitHintShopper' : isHost ? 'bring.splitHintHost' : 'bring.splitHintGuest')}
+              </ThemedText>
+            </>
+          ) : null}
         </View>
       ) : null}
+
+      {category.contributions.length ? (
+        <View style={[styles.list, { borderColor: theme.border }, hasDetails && detailsOpen && { borderTopWidth: 0 }]}>
+          {category.contributions.map((c) => {
+            const who = profiles.get(c.user_id);
+            const mine = c.user_id === meId;
+            const done = split && c.is_purchased;
+            const ticking = setPurchased.isPending && setPurchased.variables?.id === c.id;
+            const removing = remove.isPending && remove.variables === c.id;
+            // Not on the server yet: no id to tick, flag or delete.
+            const pending = isOptimistic(c.id);
+            const togglingPersonal = setPersonal.isPending && setPersonal.variables?.id === c.id;
+            return (
+              <Row key={c.id} gap={Spacing.two} style={[styles.itemRow, { opacity: pending ? 0.6 : 1 }]}>
+                {split ? (
+                  <Pressable
+                    disabled={!canTick || ticking || pending}
+                    onPress={() => togglePurchased(c.id, !c.is_purchased)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: c.is_purchased, disabled: !canTick, busy: ticking }}
+                    accessibilityLabel={canTick ? t(c.is_purchased ? 'bring.markNotBought' : 'bring.markBought') : c.body}
+                    hitSlop={10}>
+                    <Icon name={c.is_purchased ? 'checkbox' : 'square-outline'} size={22} color={c.is_purchased ? 'success' : 'textSecondary'} />
+                  </Pressable>
+                ) : null}
+                <Avatar uri={who?.avatar_url} name={who?.display_name ?? '?'} size={22} />
+                <ThemedText style={{ flex: 1, minWidth: 0 }}>
+                  <ThemedText type="bold">{mine ? t('card.you') : (who?.display_name.split(' ')[0] ?? t('notif.someone'))}</ThemedText>
+                  <ThemedText themeColor="textSecondary">{' · '}</ThemedText>
+                  <ThemedText themeColor={done ? 'textSecondary' : 'text'} style={done ? { textDecorationLine: 'line-through' } : undefined}>
+                    {c.body}
+                  </ThemedText>
+                  {split && c.is_personal && c.personal_amount != null ? (
+                    <ThemedText type="mono" themeColor="textSecondary">{` · ${formatMoney(Number(c.personal_amount), DEFAULT_CURRENCY)}`}</ThemedText>
+                  ) : null}
+                </ThemedText>
+                {/* Only surface PERSONAL when it differs from the shared split-bill mode. */}
+                {split && c.is_personal ? (
+                  mine ? (
+                    <Pressable
+                      onPress={() => togglePersonal(c.id, false)}
+                      disabled={pending || togglingPersonal}
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: true }}
+                      accessibilityLabel={t('bring.personalOn')}
+                      hitSlop={8}>
+                      <Badge label={t('bring.personal')} color="accent" />
+                    </Pressable>
+                  ) : (
+                    <Badge label={t('bring.personal')} color="accent" />
+                  )
+                ) : split && mine && !pending ? (
+                  <IconButton
+                    name="person-outline"
+                    size={16}
+                    color="textSecondary"
+                    label={t('bring.personalOn')}
+                    busy={togglingPersonal}
+                    onPress={() => togglePersonal(c.id, true)}
+                  />
+                ) : null}
+                {(mine || isHost) && !pending ? (
+                  <IconButton
+                    name="close"
+                    size={16}
+                    color="textSecondary"
+                    label={t('common.remove')}
+                    busy={removing}
+                    onPress={() => removeLine(c.id)}
+                  />
+                ) : null}
+              </Row>
+            );
+          })}
+        </View>
+      ) : null}
+
       {canAdd ? (
-        <Row gap={Spacing.one}>
-          <View style={{ flex: 1 }}>
+        <Row gap={Spacing.one} style={styles.addRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <TextField
               placeholder={t(split ? 'bring.wishPlaceholder' : 'bring.placeholder')}
               value={text}
@@ -393,11 +430,33 @@ function CategoryBlock({
               maxLength={120}
               onSubmitEditing={submit}
               returnKeyType="send"
+              style={styles.inlineInput}
             />
           </View>
+          {split ? (
+            <Pressable
+              onPress={() => setPersonalDraft(!personal)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: personal }}
+              accessibilityLabel={t('bring.personalOnly')}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.personalToggle,
+                {
+                  borderColor: personal ? theme.accent : theme.border,
+                  backgroundColor: personal ? theme.accentSoft : 'transparent',
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}>
+              <Icon name={personal ? 'person' : 'person-outline'} size={14} color={personal ? 'accent' : 'textSecondary'} />
+              <ThemedText type="small" themeColor={personal ? 'accent' : 'textSecondary'} numberOfLines={1} style={styles.personalToggleText}>
+                {t('bring.personal')}
+              </ThemedText>
+            </Pressable>
+          ) : null}
           <IconButton
             name="arrow-up-circle"
-            size={34}
+            size={32}
             color={text.trim() ? 'primary' : 'textSecondary'}
             label={t('bring.add')}
             disabled={!text.trim()}
@@ -466,4 +525,26 @@ function AddCategoryForm({ eventId, existing }: { eventId: string; existing: str
 const makeStyles = () =>
   StyleSheet.create({
     block: { borderWidth: 1, borderRadius: Radius.lg, padding: Spacing.three, gap: Spacing.two },
+    header: { gap: Spacing.half },
+    metaToggle: { alignSelf: 'flex-start', maxWidth: '100%', paddingVertical: 2, paddingLeft: 28 },
+    metaPanel: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      paddingVertical: Spacing.two,
+      gap: Spacing.two,
+    },
+    list: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two, gap: Spacing.two },
+    itemRow: { alignItems: 'center', minHeight: 32 },
+    addRow: { paddingTop: Spacing.one },
+    inlineInput: { minHeight: 42, paddingHorizontal: 12, fontSize: 15 },
+    personalToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      height: 42,
+      paddingHorizontal: 10,
+      borderRadius: Radius.md,
+      borderWidth: 1,
+    },
+    personalToggleText: { fontSize: 12 },
   });
