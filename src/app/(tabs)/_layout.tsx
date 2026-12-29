@@ -77,7 +77,9 @@ function SideBar({ state, descriptors, navigation }: BottomTabBarProps) {
   return (
     <View
       style={{
-        width: 260,
+        width: 240,
+        flexShrink: 0,
+        minHeight: 0,
         borderRightWidth: 1,
         borderRightColor: theme.border,
         backgroundColor: theme.background,

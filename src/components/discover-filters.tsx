@@ -1,5 +1,5 @@
 import { useState, type PropsWithChildren } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -11,6 +11,11 @@ import { useDesignStyles } from '@/hooks/use-design-styles';
 import { useTheme } from '@/hooks/use-theme';
 import { dayKey, fromKey, type DayRange } from '@/lib/dates';
 import { localeTag, useT } from '@/lib/i18n';
+
+const WEB_FULL_VIEWPORT: ViewStyle | null =
+  Platform.OS === 'web'
+    ? ({ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh', zIndex: 1000 } as unknown as ViewStyle)
+    : null;
 
 /** Bottom sheet on a phone, a centred card on a computer (`maxWidth` widens the card, e.g. two months). */
 function Sheet({
@@ -27,22 +32,24 @@ function Sheet({
   const { wide } = useLayout();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel={t('common.close')} />
-      {/* On a phone the dock starts below the notch, so a tall sheet (the county list) never runs under it. */}
-      <View style={[styles.dock, wide ? styles.dockWide : { top: insets.top + Spacing.two }]} pointerEvents="box-none">
-        <View
-          style={[
-            styles.sheet,
-            wide ? styles.sheetWide : styles.sheetPhone,
-            { flexShrink: 1, backgroundColor: theme.background, borderColor: theme.border },
-            wide && maxWidth ? { maxWidth } : null,
-            !wide && { paddingBottom: Math.max(insets.bottom, Spacing.three) },
-          ]}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <ThemedText type="heading">{title}</ThemedText>
-            <IconButton name="close" label={t('common.close')} onPress={onClose} />
-          </Row>
-          {children}
+      <View style={[{ flex: 1 }, WEB_FULL_VIEWPORT]}>
+        <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel={t('common.close')} />
+        {/* On a phone the dock starts below the notch, so a tall sheet (the county list) never runs under it. */}
+        <View style={[styles.dock, wide ? styles.dockWide : { top: insets.top + Spacing.two }]} pointerEvents="box-none">
+          <View
+            style={[
+              styles.sheet,
+              wide ? styles.sheetWide : styles.sheetPhone,
+              { flexShrink: 1, backgroundColor: theme.background, borderColor: theme.border },
+              wide && maxWidth ? { maxWidth } : null,
+              !wide && { paddingBottom: Math.max(insets.bottom, Spacing.three) },
+            ]}>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <ThemedText type="heading">{title}</ThemedText>
+              <IconButton name="close" label={t('common.close')} onPress={onClose} />
+            </Row>
+            {children}
+          </View>
         </View>
       </View>
     </Modal>

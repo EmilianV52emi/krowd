@@ -137,13 +137,15 @@ export function Screen({ children, scroll = true, refreshing, onRefresh, footer,
   const insets = useSafeAreaInsets();
   const layout = useLayout();
   const big = wide && layout.wide;
-  const widthStyle = big && { maxWidth: WideContentWidth, paddingHorizontal: Spacing.five + Spacing.two };
+  const desktopPad = layout.width >= 1200 ? 32 : 24;
+  const widthStyle = big && { maxWidth: WideContentWidth, paddingHorizontal: desktopPad };
+  const webNoOverflowX = Platform.OS === 'web' ? ({ overflowX: 'hidden' } as unknown as ViewStyle) : null;
   const content = (
     <View
       style={[
         styles.screenInner,
         widthStyle,
-        header && { paddingTop: insets.top + (layout.wide ? Spacing.five + Spacing.two : Spacing.four) },
+        header && { paddingTop: insets.top + (layout.wide ? Spacing.five : Spacing.four) },
         // Without a footer the last control (a form's submit button) must clear the home indicator.
         !footer && { paddingBottom: Spacing.six + insets.bottom },
         // With one, leave a footer's worth of room under the last card: if iOS (PWA, keyboard
@@ -159,11 +161,11 @@ export function Screen({ children, scroll = true, refreshing, onRefresh, footer,
   return (
     // minHeight: 0 lets the scroll area shrink when iOS changes the viewport, so the footer
     // (Invite / Edit, Post…) is never pushed below the screen edge.
-    <View style={{ flex: 1, minHeight: 0, backgroundColor: theme.background }}>
+    <View style={[{ flex: 1, minHeight: 0, minWidth: 0, backgroundColor: theme.background }, webNoOverflowX]}>
       <SeasonalBackdrop />
       {scroll ? (
         <ScrollView
-          style={{ flex: 1, minHeight: 0 }}
+          style={[{ flex: 1, minHeight: 0, width: '100%' }, webNoOverflowX]}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           refreshControl={
@@ -183,7 +185,7 @@ export function Screen({ children, scroll = true, refreshing, onRefresh, footer,
             // 12 px above the home indicator (or the bottom edge when there is none).
             { borderTopColor: theme.border, backgroundColor: theme.background, paddingBottom: 12 + insets.bottom },
           ]}>
-          <View style={[styles.footerInner, big && { maxWidth: WideContentWidth - 2 * (Spacing.five + Spacing.two) }]}>{footer}</View>
+          <View style={[styles.footerInner, big && { maxWidth: WideContentWidth - 2 * desktopPad }]}>{footer}</View>
         </View>
       ) : null}
     </View>
@@ -199,17 +201,61 @@ export function Grid({
   minItemWidth = 320,
   maxColumns = 4,
   gap = Spacing.four,
-}: PropsWithChildren<{ minItemWidth?: number; maxColumns?: number; gap?: number }>) {
-  const [width, setWidth] = useState(0);
+  equalHeight = false,
+}: PropsWithChildren<{ minItemWidth?: number; maxColumns?: number; gap?: number; equalHeight?: boolean }>) {
+  const { width: viewportWidth, wide } = useLayout();
+  const [measured, setMeasured] = useState(0);
   const items = Children.toArray(children).filter(Boolean);
+  // Estimate width before first onLayout so desktop doesn't flash a single column.
+  const desktopPad = viewportWidth >= 1200 ? 64 : 48;
+  const fallbackWidth = Math.max(0, Math.min(viewportWidth, wide ? viewportWidth - 240 : viewportWidth) - (wide ? desktopPad : Gutter.width * 2));
+  const width = measured || fallbackWidth;
   const columns = width ? Math.max(1, Math.min(maxColumns, Math.floor((width + gap) / (minItemWidth + gap)))) : 1;
-  const itemWidth = columns > 1 ? (width - gap * (columns - 1)) / columns : undefined;
+  const rowGap = columns > 1 ? gap + Spacing.two : gap;
+
+  if (Platform.OS === 'web') {
+    return (
+      <View
+        onLayout={(e) => setMeasured(e.nativeEvent.layout.width)}
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+          columnGap: gap,
+          rowGap,
+          alignItems: equalHeight ? 'stretch' : 'start',
+          width: '100%',
+          minWidth: 0,
+        } as unknown as ViewStyle}>
+        {items.map((child, i) => (
+          <View
+            key={i}
+            style={{
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              height: equalHeight ? '100%' : undefined,
+            } as unknown as ViewStyle}>
+            {child}
+          </View>
+        ))}
+      </View>
+    );
+  }
+
+  const itemWidth = columns > 1 ? Math.floor((width - gap * (columns - 1)) / columns) : undefined;
   return (
     <View
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: gap, rowGap: columns > 1 ? gap + Spacing.two : gap }}>
+      onLayout={(e) => setMeasured(e.nativeEvent.layout.width)}
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: equalHeight ? 'stretch' : 'flex-start',
+        columnGap: gap,
+        rowGap,
+        width: '100%',
+      }}>
       {items.map((child, i) => (
-        <View key={i} style={itemWidth ? { width: itemWidth } : { width: '100%' }}>
+        <View key={i} style={[itemWidth ? { width: itemWidth } : { width: '100%' }, { minWidth: 0 }]}>
           {child}
         </View>
       ))}
@@ -689,9 +735,10 @@ export function QueryError({ error, onRetry }: { error: Error; onRetry?: () => v
 
 const makeStyles = () =>
   StyleSheet.create({
-    scrollContent: { flexGrow: 1, alignItems: 'center' },
+    scrollContent: { flexGrow: 1, alignItems: 'center', width: '100%' },
     screenInner: {
       width: '100%',
+      minWidth: 0,
       maxWidth: MaxContentWidth,
       paddingHorizontal: Gutter.width,
       paddingTop: Spacing.three,

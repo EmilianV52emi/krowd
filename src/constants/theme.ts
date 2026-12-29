@@ -383,4 +383,4 @@ export const Gutter = {
 /** Phone-width column: forms and reading. */
 export const MaxContentWidth = 640;
 /** Pages that spread out on a computer (feeds, grids, two columns). */
-export const WideContentWidth = 1360;
+export const WideContentWidth = 1280;

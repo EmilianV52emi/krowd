@@ -10,6 +10,7 @@ import { RecommendedRail } from '@/components/recommended';
 import { Button, EmptyState, ErrorText, Grid, Loading, QueryError, Screen, Section } from '@/components/ui';
 import { useLeaveEvent, useMyEvents, useMyEventsRealtime } from '@/features/events';
 import { useInFlight } from '@/hooks/use-in-flight';
+import { useLayout } from '@/hooks/use-layout';
 import { errorMessage } from '@/lib/errors';
 import { useFeedOutings } from '@/features/outings';
 import { todayKicker } from '@/lib/format';
@@ -26,6 +27,7 @@ export default function HomeScreen() {
   const leave = useLeaveEvent();
   const once = useInFlight();
   const qc = useQueryClient();
+  const { wide } = useLayout();
   const { requireAccount } = useGuestGate();
   const [deleting, setDeleting] = useState<string | null>(null);
 
@@ -54,7 +56,7 @@ export default function HomeScreen() {
 
   return (
     <Screen
-      header={{ brand: true, kicker: todayKicker(), title: t('home.hello'), italic: me.display_name.split(' ')[0], right: <NotificationsBell /> }}
+      header={{ brand: !wide, kicker: todayKicker(), title: t('home.hello'), italic: me.display_name.split(' ')[0], right: <NotificationsBell /> }}
       wide
       refreshing={events.isRefetching || outings.isRefetching}
       onRefresh={refresh}>
@@ -63,7 +65,7 @@ export default function HomeScreen() {
 
       {invites.length > 0 ? (
         <Section title={t('home.invitations', { n: invites.length })}>
-          <Grid minItemWidth={380} maxColumns={3}>
+          <Grid minItemWidth={320} maxColumns={2} gap={16} equalHeight>
             {invites.map(({ event, status }) => (
               <EventCard key={event.id} event={event} status={status} isHost={false} onRemove={() => removeCanceled(event.id, false)} />
             ))}
@@ -80,7 +82,7 @@ export default function HomeScreen() {
         title={t('home.upcoming')}
         action={<Button small variant="ghost" icon="archive-outline" title={t('archive.title')} onPress={() => router.push('/archive')} />}>
         {plans.length ? (
-          <Grid minItemWidth={380} maxColumns={3}>
+          <Grid minItemWidth={320} maxColumns={2} gap={16} equalHeight>
             {plans.map((p) =>
               p.kind === 'event' ? (
                 <EventCard

@@ -2,13 +2,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Button, Row, Section } from '@/components/ui';
+import { Button, Grid, Row, Section } from '@/components/ui';
 import { countyAt, COUNTIES } from '@/constants/counties';
 import { BANNER_FALLBACK } from '@/constants/images';
-import { Gutter, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useRecommendedEvents } from '@/features/events';
 import { countyFromCity, rankRecommended } from '@/features/recommended-order';
 import { useDesignStyles } from '@/hooks/use-design-styles';
@@ -25,7 +25,6 @@ import { useMe } from '@/providers/auth-provider';
 // Text on photos: cream on a solid midnight pill (same as the feed posts).
 const CREAM = '#F1E9DA';
 const PILL = 'rgba(14,17,32,0.84)';
-const CARD_WIDTH = 264;
 
 /** "60 lei" → "From 60 lei", "€70" → "From €70"; free stays "Free". */
 export function ticketPriceLabel(price: number | null | undefined, t: ReturnType<typeof useT>, currency?: Currency) {
@@ -54,15 +53,11 @@ export function RecommendedRail() {
   if (!ranked.length) return null;
   return (
     <Section title={t('home.recommended')}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ marginHorizontal: -Gutter.width }}
-        contentContainerStyle={{ paddingHorizontal: Gutter.width, gap: Spacing.three }}>
+      <Grid minItemWidth={260} maxColumns={3} gap={Spacing.three} equalHeight>
         {ranked.map(({ event, nationwide }) => (
           <PosterCard key={event.id} event={event} nationwide={nationwide} />
         ))}
-      </ScrollView>
+      </Grid>
     </Section>
   );
 }
@@ -112,19 +107,21 @@ function PosterCard({ event: e, nationwide }: { event: RecommendedEvent; nationw
         </View>
       </View>
       <View style={styles.body}>
-        <ThemedText type="heading" numberOfLines={1}>
-          {e.title}
-        </ThemedText>
-        <ThemedText type="label" themeColor="primary" numberOfLines={1}>
-          {eventWhenLine(e.starts_at, e.ends_at)}
-        </ThemedText>
-        {e.place_name || e.area ? (
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-            {[e.place_name ?? e.area, e.county !== (e.place_name ?? e.area) ? e.county : null].filter(Boolean).join(' · ')}
+        <View style={{ gap: 4 }}>
+          <ThemedText type="heading" numberOfLines={2}>
+            {e.title}
           </ThemedText>
-        ) : null}
-        <Row style={{ justifyContent: 'space-between', marginTop: Spacing.one }}>
-          <ThemedText type="mono" themeColor="textSecondary" numberOfLines={1} style={{ flex: 1 }}>
+          <ThemedText type="label" themeColor="primary" numberOfLines={1}>
+            {eventWhenLine(e.starts_at, e.ends_at)}
+          </ThemedText>
+          {e.place_name || e.area ? (
+            <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+              {[e.place_name ?? e.area, e.county !== (e.place_name ?? e.area) ? e.county : null].filter(Boolean).join(' · ')}
+            </ThemedText>
+          ) : null}
+        </View>
+        <Row style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: Spacing.one }}>
+          <ThemedText type="mono" themeColor="textSecondary" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
             {ticketPriceLabel(e.ticket_price, t, e.currency)}
           </ThemedText>
           {isTicketUrl(e.ticket_url) ? (
@@ -147,7 +144,7 @@ function PosterCard({ event: e, nationwide }: { event: RecommendedEvent; nationw
 
 const makeStyles = () =>
   StyleSheet.create({
-    card: { width: CARD_WIDTH, borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden' },
+    card: { width: '100%', flex: 1, borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden' },
     poster: { aspectRatio: 16 / 10, width: '100%' },
     pills: { position: 'absolute', top: 8, left: 8, right: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     pill: {
@@ -160,5 +157,5 @@ const makeStyles = () =>
       paddingVertical: 3,
     },
     pillText: { color: CREAM, fontSize: 10, letterSpacing: 1 },
-    body: { padding: Spacing.three, gap: 2 },
+    body: { flex: 1, justifyContent: 'space-between', padding: Spacing.three, gap: Spacing.two },
   });

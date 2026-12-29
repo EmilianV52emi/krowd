@@ -97,12 +97,12 @@ export function Ticket({
       <View style={[styles.notch, notch, { top: -NOTCH / 2 - 1 }]} />
       <View style={[styles.notch, notch, { bottom: -NOTCH / 2 - 1 }]} />
       <View style={styles.ticketBody}>
-        <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.two }}>
           <ThemedText
             type="heading"
             numberOfLines={2}
             themeColor={canceled ? 'textSecondary' : 'text'}
-            style={[{ flex: 1 }, canceled && { textDecorationLine: 'line-through' }]}>
+            style={[{ flex: 1, minWidth: 0 }, canceled && { textDecorationLine: 'line-through' }]}>
             {title}
           </ThemedText>
           {badge ? <Badge label={badge.label} color={badge.color} /> : null}
@@ -248,7 +248,7 @@ export function UserRow({ user, right, onPress, subtitle }: { user: PersonLike; 
 
 const makeStyles = () =>
   StyleSheet.create({
-    ticket: { flexDirection: 'row', borderRadius: Radius.lg, borderWidth: 1 },
+    ticket: { flexDirection: 'row', flex: 1, minWidth: 0, borderRadius: Radius.lg, borderWidth: 1 },
     stub: {
       width: STUB,
       paddingVertical: Spacing.three,
@@ -269,7 +269,7 @@ const makeStyles = () =>
       height: NOTCH,
       borderRadius: NOTCH / 2,
     },
-    ticketBody: { flex: 1, paddingVertical: 14, paddingHorizontal: Spacing.three, gap: 4 },
+    ticketBody: { flex: 1, minWidth: 0, justifyContent: 'center', paddingVertical: 14, paddingHorizontal: Spacing.three, gap: 4 },
     outing: {
       flexDirection: 'row',
       alignItems: 'center',
